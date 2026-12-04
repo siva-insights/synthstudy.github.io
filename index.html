@@ -413,7 +413,13 @@
     #sedgHelpPanel header { background: #1e40af; color: #fff; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     #sedgHelpPanel header button { background: transparent; border: none; color: #fff; font-size: 20px; cursor: pointer; line-height: 1; padding: 0 4px; }
     #sedgHelpAccount { padding: 8px 14px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; font-size: 12px; color: #475569; }
-    #sedgHelpAccount button { font-size: 12px; padding: 3px 8px; margin: 4px 6px 0 0; border: 1px solid #cbd5e1; border-radius: 5px; background: #fff; cursor: pointer; color: #1e293b; }
+    #sedgHelpAccount button { font-size: 12px; padding: 4px 9px; border: 1px solid #cbd5e1; border-radius: 5px; background: #fff; cursor: pointer; color: #1e293b; }
+    #sedgHelpPanel #sedgHelpAccount > button { margin-top: 6px; }
+    #sedgHelpAccount button.primary { background: #1e40af; border-color: #1e40af; color: #fff; font-weight: 600; }
+    #sedgHelpAccount input, #sedgHelpAccount select { display: block; width: 100%; box-sizing: border-box; margin: 6px 0 0; padding: 6px 8px; font-size: 12px; border: 1px solid #cbd5e1; border-radius: 6px; }
+    #sedgHelpAccount .sedg-help-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    #sedgHelpAccount .sedg-help-hint { margin-top: 4px; line-height: 1.4; }
+    #sedgHelpAccount .sedg-help-connected { color: #166534; font-size: 13px; }
     #sedgHelpMessages { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
     .sedg-help-msg { max-width: 88%; padding: 8px 11px; border-radius: 10px; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; }
     .sedg-help-msg.user { align-self: flex-end; background: #1e40af; color: #fff; }
@@ -5242,28 +5248,99 @@ When the diagnostics below show an error, explain the likely cause first, then t
       "google-gemini": "gemini-2.5-flash",
       "openrouter": "openrouter/auto"
     };
-    const HELP_PROVIDER_NAMES = { "openai-gpt": "OpenAI", "anthropic-claude": "Anthropic Claude", "google-gemini": "Google Gemini", "openrouter": "OpenRouter" };
-    const OPENROUTER_HELP_KEY_STORAGE = "sedgHelpOpenRouterKey";
+    const HELP_PROVIDER_NAMES = {
+      "openai-gpt": "OpenAI", "anthropic-claude": "Anthropic (Claude)", "google-gemini": "Google Gemini",
+      "openrouter": "OpenRouter", "openai-compatible": "Other provider"
+    };
+    const HELP_ACCOUNT_STORAGE = "sedgHelpAccount"; // this tab only (sessionStorage)
     const OPENROUTER_LOGIN_WINDOW = "sedgOpenRouterLogin";
 
     let _sedgHelpHistory = [];   // [{ role: "user" | "assistant", content }]
     let _sedgHelpBusy = false;
     let _sedgOpenRouterPkce = null; // { verifier, state } while a sign-in popup is open
+    let _sedgHelpConnectOpen = false; // user clicked "Change" to connect a different account
 
     // ---- credentials ----
-    function readSessionKey() {
-      try { return sessionStorage.getItem(OPENROUTER_HELP_KEY_STORAGE) || ""; } catch (_) { return ""; }
+    // Chat account = { provider, key, baseUrl?, model?, via: "key" | "signin" }, kept for this tab only.
+    // Without one, the cloud API key entered in "Proprietary LLM using Cloud" is used automatically.
+    function readHelpAccount() {
+      try { return JSON.parse(sessionStorage.getItem(HELP_ACCOUNT_STORAGE) || "null"); } catch (_) { return null; }
+    }
+
+    function saveHelpAccount(account) {
+      try { sessionStorage.setItem(HELP_ACCOUNT_STORAGE, JSON.stringify(account)); } catch (_) {}
+    }
+
+    function forgetHelpAccount() {
+      try { sessionStorage.removeItem(HELP_ACCOUNT_STORAGE); } catch (_) {}
+    }
+
+    // Recognise the provider from the key's prefix (the user can still change it)
+    function detectProviderFromKey(key) {
+      if (/^sk-ant-/.test(key)) return "anthropic-claude";
+      if (/^sk-or-/.test(key)) return "openrouter";
+      if (/^AIza/.test(key)) return "google-gemini";
+      if (/^sk-/.test(key)) return "openai-gpt";
+      return "";
     }
 
     function getSedgHelpCredentials() {
-      const openRouterKey = readSessionKey();
-      if (openRouterKey) return { provider: "openrouter", key: openRouterKey, source: "your OpenRouter sign-in" };
+      const account = readHelpAccount();
+      if (account?.key) {
+        return {
+          provider: account.provider, key: account.key, baseUrl: account.baseUrl || "",
+          model: account.model || HELP_CHAT_MODELS[account.provider],
+          source: account.via === "signin" ? "your OpenRouter sign-in" : "a key saved for this tab", saved: true
+        };
+      }
       const isCloud = document.querySelector('input[name="llmProviderType"]:checked')?.value === "cloud";
       const provider = document.getElementById("cloudModelProvider")?.value || "";
       const keyField = typeof CLOUD_API_KEY_FIELD_BY_PROVIDER !== "undefined" ? CLOUD_API_KEY_FIELD_BY_PROVIDER[provider] : null;
       const key = keyField ? (document.getElementById(keyField)?.value || "").trim() : "";
-      if (isCloud && provider && key) return { provider, key, source: `the ${HELP_PROVIDER_NAMES[provider]} API key you entered above` };
+      if (isCloud && provider && key) {
+        return { provider, key, model: HELP_CHAT_MODELS[provider], source: "the key you entered above", saved: false };
+      }
       return null;
+    }
+
+    function connectSedgHelp() {
+      const key = (document.getElementById("sedgHelpKey")?.value || "").trim();
+      const provider = document.getElementById("sedgHelpProvider")?.value || "";
+      const baseUrl = (document.getElementById("sedgHelpBaseUrl")?.value || "").trim().replace(/\/+$/, "");
+      const model = (document.getElementById("sedgHelpModel")?.value || "").trim();
+      const problem = !key ? "Paste an API key first."
+        : !provider ? "Choose which provider this key is for."
+        : provider === "openai-compatible" && !/^https:\/\//.test(baseUrl) ? "Enter the provider's base URL (starting with https://)."
+        : provider === "openai-compatible" && !model ? "Enter the model name to use."
+        : "";
+      if (problem) { addSedgHelpMessage("system", problem); return; }
+      saveHelpAccount(provider === "openai-compatible" ? { provider, key, baseUrl, model, via: "key" } : { provider, key, via: "key" });
+      _sedgHelpConnectOpen = false;
+      addSedgHelpMessage("system", `Connected to ${HELP_PROVIDER_NAMES[provider]}. Ask away!`);
+      renderSedgHelpAccount();
+    }
+
+    function disconnectSedgHelp() {
+      forgetHelpAccount();
+      _sedgHelpConnectOpen = false;
+      addSedgHelpMessage("system", "Disconnected. The key was removed from this tab.");
+      renderSedgHelpAccount();
+    }
+
+    function showSedgHelpConnect(open) {
+      _sedgHelpConnectOpen = open;
+      renderSedgHelpAccount();
+    }
+
+    function onSedgHelpKeyInput() {
+      const select = document.getElementById("sedgHelpProvider");
+      const detected = detectProviderFromKey((document.getElementById("sedgHelpKey")?.value || "").trim());
+      if (select && detected && !select.dataset.userChose) { select.value = detected; toggleSedgHelpOtherFields(); }
+    }
+
+    function toggleSedgHelpOtherFields() {
+      const other = document.getElementById("sedgHelpOtherFields");
+      if (other) other.hidden = document.getElementById("sedgHelpProvider")?.value !== "openai-compatible";
     }
 
     // ---- live diagnostics (no keys, no study content) ----
@@ -5273,8 +5350,8 @@ When the diagnostics below show an error, explain the likely cause first, then t
         const v = (document.getElementById(id)?.value || "").trim();
         if (v.length >= 8) out = out.split(v).join("[API key hidden]");
       }
-      const sessionKey = readSessionKey();
-      if (sessionKey.length >= 8) out = out.split(sessionKey).join("[API key hidden]");
+      const savedKey = readHelpAccount()?.key || "";
+      if (savedKey.length >= 8) out = out.split(savedKey).join("[API key hidden]");
       return out
         .replace(/sk-(?:ant-|or-|proj-)?[A-Za-z0-9_\-]{8,}/g, "[API key hidden]")
         .replace(/AIza[0-9A-Za-z_\-]{20,}/g, "[API key hidden]");
@@ -5320,14 +5397,16 @@ When the diagnostics below show an error, explain the likely cause first, then t
 
     // ---- provider calls (multi-turn chat with a system prompt) ----
     async function sedgHelpRequest(creds, system, history) {
-      const model = HELP_CHAT_MODELS[creds.provider];
+      const model = creds.model || HELP_CHAT_MODELS[creds.provider];
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 90000);
       const post = (url, headers, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal: controller.signal });
       try {
         let response, read;
-        if (creds.provider === "openai-gpt" || creds.provider === "openrouter") {
-          const url = creds.provider === "openai-gpt" ? "https://api.openai.com/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions";
+        if (creds.provider === "openai-gpt" || creds.provider === "openrouter" || creds.provider === "openai-compatible") {
+          const url = creds.provider === "openai-gpt" ? "https://api.openai.com/v1/chat/completions"
+            : creds.provider === "openrouter" ? "https://openrouter.ai/api/v1/chat/completions"
+            : `${creds.baseUrl}/chat/completions`;
           const extra = creds.provider === "openrouter" ? { "HTTP-Referer": "https://synthstudy.github.io", "X-Title": "SEDG Help" } : {};
           response = await post(url, { "Authorization": `Bearer ${creds.key}`, ...extra },
             { model, messages: [{ role: "system", content: system }, ...history] });
@@ -5353,6 +5432,9 @@ When the diagnostics below show an error, explain the likely cause first, then t
         return read(await response.json()) || "(The model returned an empty reply.)";
       } catch (err) {
         if (err.name === "AbortError") throw new Error("The model took too long to reply (90 s). Please try again.");
+        if (err instanceof TypeError && creds.provider === "openai-compatible") {
+          throw new Error("Couldn't reach that provider from the browser. Check the base URL; some providers block requests from web pages.");
+        }
         throw err;
       } finally {
         clearTimeout(timer);
@@ -5404,17 +5486,12 @@ When the diagnostics below show an error, explain the likely cause first, then t
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const { key } = await response.json();
         if (!key) throw new Error("no key returned");
-        try { sessionStorage.setItem(OPENROUTER_HELP_KEY_STORAGE, key); } catch (_) {}
+        saveHelpAccount({ provider: "openrouter", key, via: "signin" });
+        _sedgHelpConnectOpen = false;
         addSedgHelpMessage("system", "Signed in with OpenRouter. Messages now use your OpenRouter account.");
       } catch (err) {
         addSedgHelpMessage("system", `Sign-in failed (${err.message}). Please try again.`);
       }
-      renderSedgHelpAccount();
-    }
-
-    function signOutOpenRouter() {
-      try { sessionStorage.removeItem(OPENROUTER_HELP_KEY_STORAGE); } catch (_) {}
-      addSedgHelpMessage("system", "Signed out of OpenRouter for this chat. You can revoke the key any time in your OpenRouter settings.");
       renderSedgHelpAccount();
     }
 
@@ -5456,19 +5533,49 @@ When the diagnostics below show an error, explain the likely cause first, then t
       return div;
     }
 
+    function escHelp(text) {
+      return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
     function renderSedgHelpAccount() {
       const box = document.getElementById("sedgHelpAccount");
       const send = document.getElementById("sedgHelpSend");
       if (!box) return;
       const creds = getSedgHelpCredentials();
-      if (creds) {
-        box.innerHTML = `Using ${creds.source} · model <code>${HELP_CHAT_MODELS[creds.provider]}</code>. Each message uses a small amount of your tokens.`
-          + (creds.provider === "openrouter" && readSessionKey() ? `<br><button type="button" onclick="signOutOpenRouter()">Sign out of OpenRouter</button>` : "");
+
+      if (creds && !_sedgHelpConnectOpen) {
+        // Connected: one line, plus how to switch
+        box.innerHTML = `<div class="sedg-help-connected">✓ Connected: <strong>${escHelp(HELP_PROVIDER_NAMES[creds.provider])}</strong> · <code>${escHelp(creds.model)}</code></div>`
+          + `<div class="sedg-help-hint">Using ${escHelp(creds.source)} · each message uses a little of your tokens.</div>`
+          + (creds.saved
+              ? `<button type="button" onclick="disconnectSedgHelp()">Disconnect</button>`
+              : `<button type="button" onclick="showSedgHelpConnect(true)">Use a different account</button>`);
       } else {
-        box.innerHTML = `To chat, sign in with your LLM account, or select <strong>Proprietary LLM using Cloud</strong> above and enter your API key.`
-          + `<br><button type="button" onclick="signInWithOpenRouter()">Sign in with OpenRouter</button>`;
+        // Connect: paste any provider's key (provider detected from the key), or sign in with OpenRouter
+        box.innerHTML = `<div class="sedg-help-hint"><strong>Chat uses your own AI account.</strong> Paste an API key from OpenAI, Anthropic (Claude),
+            Google Gemini, OpenRouter or another provider, or sign in with OpenRouter.</div>
+          <input type="password" id="sedgHelpKey" placeholder="Paste your API key" autocomplete="off" oninput="onSedgHelpKeyInput()" aria-label="API key">
+          <select id="sedgHelpProvider" aria-label="Provider" onchange="this.dataset.userChose = '1'; toggleSedgHelpOtherFields();">
+            <option value="">Provider (detected from the key)</option>
+            <option value="openai-gpt">OpenAI</option>
+            <option value="anthropic-claude">Anthropic (Claude)</option>
+            <option value="google-gemini">Google Gemini</option>
+            <option value="openrouter">OpenRouter</option>
+            <option value="openai-compatible">Other (OpenAI-compatible: Groq, DeepSeek, Mistral, xAI…)</option>
+          </select>
+          <div id="sedgHelpOtherFields" hidden>
+            <input type="text" id="sedgHelpBaseUrl" placeholder="Base URL, e.g. https://api.groq.com/openai/v1" aria-label="Base URL">
+            <input type="text" id="sedgHelpModel" placeholder="Model name" aria-label="Model name">
+          </div>
+          <div class="sedg-help-actions">
+            <button type="button" class="primary" onclick="connectSedgHelp()">Connect</button>
+            <span>or</span>
+            <button type="button" onclick="signInWithOpenRouter()">Sign in with OpenRouter</button>
+            ${creds ? `<button type="button" onclick="showSedgHelpConnect(false)">Cancel</button>` : ""}
+          </div>
+          ${creds ? "" : `<div class="sedg-help-hint">Already entered a key in <strong>Proprietary LLM using Cloud</strong> above? It's used automatically.</div>`}`;
       }
-      if (send) send.disabled = !creds || _sedgHelpBusy;
+      if (send) send.disabled = !creds || _sedgHelpBusy || _sedgHelpConnectOpen;
     }
 
     function openSedgHelp() {
@@ -5499,7 +5606,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
       const text = input.value.trim();
       if (!text || _sedgHelpBusy) return;
       const creds = getSedgHelpCredentials();
-      if (!creds) { renderSedgHelpAccount(); addSedgHelpMessage("system", "Please sign in or enter a cloud API key first."); return; }
+      if (!creds) { renderSedgHelpAccount(); addSedgHelpMessage("system", "Connect an AI account first (paste an API key or sign in with OpenRouter)."); return; }
 
       input.value = "";
       addSedgHelpMessage("user", text);
@@ -5531,7 +5638,9 @@ When the diagnostics below show an error, explain the likely cause first, then t
     for (const type of ["input", "change"]) {
       document.addEventListener(type, (e) => {
         if (e.target?.closest?.("#sedgHelpPanel")) return;
-        if (!document.getElementById("sedgHelpPanel")?.hidden) renderSedgHelpAccount();
+        if (document.getElementById("sedgHelpPanel")?.hidden) return;
+        const typing = document.getElementById("sedgHelpKey")?.value || document.getElementById("sedgHelpBaseUrl")?.value;
+        if (!typing) renderSedgHelpAccount();
       });
     }
     // ─────────────────────────────────────────────────────────────────────────
