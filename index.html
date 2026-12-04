@@ -2692,7 +2692,7 @@ Important rules:
         condition_stimuli: preview.stimuli,
         model_name: getSelectedModelName(),
         temperature: document.getElementById("temperature")?.value || "0",
-        reasoning_effort: getSelectedReasoningEffortLabel(),
+        reasoning_effort: previewReasoningColumnText(),
         validation: "",
         invalid_questions: "",
         retry_count: "",
@@ -4025,7 +4025,7 @@ Important rules:
     const GEMINI_25_THINKING_BUDGET = { minimal: 512, low: 1024, medium: 4096, high: 16384, xhigh: 24576, max: 24576 };
     const REASONING_REJECT_STATUSES = new Set([400, 422]);
 
-    let _reasoningRun = { requested: "", requestedLabel: "", defaultLabel: "", rejected: false, note: "" };
+    let _reasoningRun = { requested: "", requestedLabel: "", defaultLabel: "", notSentText: "", rejected: false, note: "" };
 
     function activeReasoningEffort() {
       return _reasoningRun.rejected ? "" : _reasoningRun.requested;
@@ -4038,11 +4038,66 @@ Important rules:
       _log(`[REASONING] Model rejected effort "${effort}" — continuing the run at the model's default effort. Error: ${_reasoningRun.note}`);
     }
 
-    function geminiThinkingConfig(modelName, effort) {
-      const budget = GEMINI_25_THINKING_BUDGET[effort];
-      return (modelName.toLowerCase().startsWith("gemini-2.5") && budget)
-        ? { thinkingBudget: budget }
-        : { thinkingLevel: effort };
+    // Single source of truth for the reasoning setting in an API request: which field, with which value.
+    // The provider calls write exactly this into the request body, and the output column is described from it,
+    // so the column always matches what the model received. null = nothing sent (model default).
+    function reasoningRequestField(provider, modelName, effort) {
+      if (!effort) return null;
+      if (provider === "openai-gpt") return { path: ["reasoning_effort"], value: effort };
+      if (provider === "anthropic-claude") return { path: ["output_config", "effort"], value: CLAUDE_EFFORT[effort] || effort };
+      if (provider === "openrouter") return { path: ["reasoning", "effort"], value: effort };
+      if (provider === "google-gemini") {
+        // Gemini 2.5 takes a thinking-token budget; newer Gemini models take a level
+        const budget = GEMINI_25_THINKING_BUDGET[effort];
+        return (modelName.toLowerCase().startsWith("gemini-2.5") && budget)
+          ? { path: ["generationConfig", "thinkingConfig", "thinkingBudget"], value: budget }
+          : { path: ["generationConfig", "thinkingConfig", "thinkingLevel"], value: effort };
+      }
+      return null;
+    }
+
+    function applyReasoningField(body, field) {
+      if (!field) return;
+      let target = body;
+      for (const key of field.path.slice(0, -1)) target = (target[key] ??= {});
+      target[field.path[field.path.length - 1]] = field.value;
+    }
+
+    // e.g. reasoning_effort = "xhigh"   |   generationConfig.thinkingConfig.thinkingBudget = 4096
+    function describeReasoningField(field) {
+      return field ? `${field.path.join(".")} = ${JSON.stringify(field.value)}` : "";
+    }
+
+    // Column text when no reasoning field was sent, based on the dropdown's first option
+    function reasoningNotSentText(firstOptionText) {
+      const m = /^Default \((.+)\)$/.exec(firstOptionText || "");
+      if (m) return `not sent (model default: ${m[1]})`;
+      if (/^Not available/.test(firstOptionText || "")) return "not sent (model has no reasoning effort setting)";
+      return "not sent (model default)";
+    }
+
+    function currentReasoningNotSentText() {
+      const select = document.getElementById("reasoningEffort");
+      const other = document.getElementById("reasoningEffortOther");
+      if (!select || select.hidden || (other && !other.hidden)) return reasoningNotSentText("");
+      return reasoningNotSentText(select.options[0]?.text);
+    }
+
+    // reasoning_effort column in the preview: the exact field that will be sent with the current selection
+    function previewReasoningColumnText() {
+      if (document.querySelector('input[name="llmProviderType"]:checked')?.value !== "cloud") return "";
+      const provider = document.getElementById("cloudModelProvider")?.value || "";
+      const field = reasoningRequestField(provider, getSelectedModelName(), getSelectedReasoningEffort());
+      return describeReasoningField(field) || currentReasoningNotSentText();
+    }
+
+    // reasoning_effort column after generation: exactly what the request that produced this row's answer contained
+    function reasoningColumnText(reasoningSent) {
+      if (reasoningSent) return reasoningSent;
+      if (_reasoningRun.requested) {
+        return `${_reasoningRun.notSentText} — "${_reasoningRun.requested}" was not accepted by the model`;
+      }
+      return _reasoningRun.notSentText || "not sent (model default)";
     }
 
     // { requested, applied } as text for the output column, manifest and log
@@ -4068,7 +4123,8 @@ Important rules:
         temperature: temperature,
         seed: getSeed()
       };
-      if (effort) body.reasoning_effort = effort;
+      const reasoningField = reasoningRequestField("openai-gpt", modelName, effort);
+      applyReasoningField(body, reasoningField);
 
       const response = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
@@ -4094,6 +4150,7 @@ Important rules:
       _log(`    ← OpenAI response tokens: prompt=${data.usage?.prompt_tokens||"?"} completion=${data.usage?.completion_tokens||"?"} cached=${data.usage?.prompt_tokens_details?.cached_tokens||0}`);
       return {
         text: responseText,
+        reasoningSent: describeReasoningField(reasoningField),
         usage: {
           input: data.usage?.prompt_tokens || 0,
           cached: data.usage?.prompt_tokens_details?.cached_tokens || 0,
@@ -4111,16 +4168,17 @@ Important rules:
         ? { text: p.text }
         : { inlineData: { mimeType: p.mimeType, data: p.base64 } });
 
-      const generationConfig = { temperature: temperature };
-      if (effort) generationConfig.thinkingConfig = geminiThinkingConfig(modelName, effort);
+      const body = {
+        contents: [{ role: "user", parts }],
+        generationConfig: { temperature: temperature }
+      };
+      const reasoningField = reasoningRequestField("google-gemini", modelName, effort);
+      applyReasoningField(body, reasoningField);
 
       const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts }],
-          generationConfig
-        })
+        body: JSON.stringify(body)
       });
 
       _log(`    ← Gemini HTTP ${response.status}`);
@@ -4138,6 +4196,7 @@ Important rules:
       return {
         // Skip thought parts (thinking models) and take the answer text
         text: (data.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join("") || "",
+        reasoningSent: describeReasoningField(reasoningField),
         usage: {
           input: data.usageMetadata?.promptTokenCount || 0,
           cached: data.usageMetadata?.cachedContentTokenCount || 0,
@@ -4165,11 +4224,10 @@ Important rules:
         temperature: claudeTemperature,
         messages: [{ role: "user", content }]
       };
-      if (effort) {
-        body.output_config = { effort: CLAUDE_EFFORT[effort] || effort };
-        // max_tokens is a hard cap on thinking + answer together, so leave room for the model to reason
-        body.max_tokens = 16000;
-      }
+      const reasoningField = reasoningRequestField("anthropic-claude", modelName, effort);
+      applyReasoningField(body, reasoningField);
+      // max_tokens is a hard cap on thinking + answer together, so leave room for the model to reason
+      if (reasoningField) body.max_tokens = 16000;
 
       const response = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
@@ -4199,6 +4257,7 @@ Important rules:
       return {
         // Thinking models put thinking blocks before the answer, so take the text blocks only
         text: (data.content || []).filter(b => b.type === "text").map(b => b.text).join("") || "",
+        reasoningSent: describeReasoningField(reasoningField),
         usage: {
           // Anthropic's input_tokens excludes cached tokens, so add them back for the total
           input: (data.usage?.input_tokens || 0) + cacheRead + cacheWrite,
@@ -4233,7 +4292,9 @@ Important rules:
       // One session per condition keeps OpenRouter routing that condition to the same host, where its cache lives
       if (cacheOpts?.sessionId) body.session_id = cacheOpts.sessionId;
       // OpenRouter translates the effort level for each model; exclude keeps reasoning text out of the answer
-      if (effort) body.reasoning = { effort, exclude: true };
+      const reasoningField = reasoningRequestField("openrouter", modelName, effort);
+      applyReasoningField(body, reasoningField);
+      if (reasoningField) body.reasoning.exclude = true;
 
       const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
@@ -4262,6 +4323,7 @@ Important rules:
       _log(`    ← OpenRouter tokens: prompt=${data.usage?.prompt_tokens||"?"} completion=${data.usage?.completion_tokens||"?"} cached=${details.cached_tokens||0} cacheWrite=${details.cache_write_tokens||0} cost=${data.usage?.cost ?? "?"} cacheDiscount=${cacheDiscount ?? "?"} provider=${data.provider||"?"}`);
       return {
         text: data.choices?.[0]?.message?.content || "",
+        reasoningSent: describeReasoningField(reasoningField),
         usage: {
           input: data.usage?.prompt_tokens || 0,
           cached: details.cached_tokens || 0,
@@ -4376,9 +4438,11 @@ Important rules:
         _log(`  [API] Attempt ${attempt}/${maxRetries} → ${cloudModelProvider}/${modelName} | promptLen=${prompt.length} | images=${Object.keys(imagesData).length}${cacheOpts ? ` | cacheSession=${cacheOpts.sessionId}` : ""}`);
         const t0 = Date.now();
         let rawResponse;
+        let reasoningSent = "";
         try {
           const result = await callCloudModel(cloudModelProvider, apiKey, modelName, prompt, temperature, imagesData, cacheOpts);
           rawResponse = result.text;
+          reasoningSent = result.reasoningSent || "";
           addUsage(usageTotal, result.usage);
           _log(`  [API] Attempt ${attempt} response received in ${((Date.now()-t0)/1000).toFixed(2)}s — responseLen=${rawResponse.length}`);
         } catch (apiErr) {
@@ -4389,10 +4453,10 @@ Important rules:
         _log(`  [PARSE] Attempt ${attempt} — validation=${validation} invalidQs=[${invalidQuestions.join(",")||"none"}]`);
 
         if (validation === "valid") {
-          return { answers, validation, invalidQuestions, retryCount: attempt, rawResponse, usage: usageTotal };
+          return { answers, validation, invalidQuestions, retryCount: attempt, rawResponse, reasoningSent, usage: usageTotal };
         }
 
-        last = { answers, validation, invalidQuestions, rawResponse };
+        last = { answers, validation, invalidQuestions, rawResponse, reasoningSent };
       }
 
       _log(`  [API] Max retries (${maxRetries}) exhausted — final invalidQs=[${last.invalidQuestions.join(",")}]`);
@@ -4431,6 +4495,7 @@ Important rules:
         row.invalid_questions = result.invalidQuestions.join(",");
         row.retry_count = String(result.retryCount);
         row.raw_response = String(result.rawResponse).replace(/\n/g, " | ");
+        row.reasoning_effort = reasoningColumnText(result.reasoningSent);
 
         for (const q of questionNumbers) {
           row[`Q${q}`] = result.answers[`Q${q}`] ?? "";
@@ -4446,6 +4511,7 @@ Important rules:
           row.validation = "error";
           row.invalid_questions = embeddedQuestionNumbers.map((q) => `Q${q}`).join(",");
           row.raw_response = String(error.message || error);
+          row.reasoning_effort = "no response (request failed)";
           _log(`[ROW] ${rowId} ERROR: [${error.name}] ${error.message} time=${((Date.now()-startTime)/1000).toFixed(1)}s`);
         }
       } finally {
@@ -4529,6 +4595,7 @@ Important rules:
         row.validation = "error";
         row.invalid_questions = "";
         row.raw_response = "Rate limit exceeded — exhausted all retry rounds";
+        row.reasoning_effort = "no response (rate limit)";
         tick();
       }
 
@@ -4841,6 +4908,7 @@ Important rules:
         requestedLabel: getSelectedReasoningEffortLabel(),
         // First option is "Default (…)" when the model has known levels
         defaultLabel: (effortSelect && !effortSelect.hidden && effortSelect.options[0]?.text.startsWith("Default")) ? effortSelect.options[0].text : "Default",
+        notSentText: currentReasoningNotSentText(),
         rejected: false,
         note: ""
       };
@@ -4994,8 +5062,6 @@ Important rules:
       await loadSiteMetrics();
 
       cloudGenerationReasoning = reasoningEffortSummary();
-      // The column records what was actually applied (it differs from the request only when the model rejected the level)
-      for (const row of rows) row.reasoning_effort = cloudGenerationReasoning.applied;
       _log(`=== GENERATION COMPLETE — ${totalSamples} responses — reasoning effort applied: ${cloudGenerationReasoning.applied} ===`);
       const reasoningNote = _reasoningRun.rejected
         ? `<p style="font-size:13px;color:#d97706;"><strong>Reasoning effort:</strong> ${escapeHTML(modelName)} did not accept
