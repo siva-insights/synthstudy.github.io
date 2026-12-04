@@ -654,24 +654,19 @@
         <input type="text" id="openRouterModelChoiceOther" name="openRouterModelChoiceOther" placeholder="Enter model name (e.g. provider/model-name)" oninput="updateInputEstimate()" hidden>
       </div>
 
-      <label for="reasoningEffort">Select reasoning effort level:
-        <span class="tooltip">?<span class="tooltip-text">
-          How much the model "thinks" before answering. Higher levels can give more considered answers but are slower and cost
-          more output tokens. <strong>Model default</strong> sends no setting, so the model uses its own default.<br><br>
-          The level is translated automatically for each provider. Not every model supports every level (and some models do not
-          reason at all). If the selected model rejects the level, generation continues at the model's default effort and the
-          Generation Complete box tells you so.
-        </span></span>
-      </label>
-      <select id="reasoningEffort" name="reasoningEffort">
-        <option value="">Model default (recommended)</option>
-        <option value="minimal">Minimal</option>
-        <option value="low">Low</option>
-        <option value="medium">Medium</option>
-        <option value="high">High</option>
-        <option value="xhigh">Extra high</option>
-        <option value="max">Max</option>
-      </select>
+      <div id="reasoningEffortSection" hidden>
+        <label for="reasoningEffort">Select reasoning effort level:
+          <span class="tooltip">?<span class="tooltip-text">
+            How much the model "thinks" before answering. Higher levels can give more considered answers but are slower and
+            use more output tokens. <strong>Default</strong> sends no setting, so the model runs at the level shown in brackets.<br><br>
+            Only the levels the selected model supports are listed. If a model rejects the level, generation continues at the
+            model's default and the Generation Complete box tells you so.
+          </span></span>
+        </label>
+        <select id="reasoningEffort" name="reasoningEffort"></select>
+        <input type="text" id="reasoningEffortOther" name="reasoningEffortOther" placeholder="e.g. low, medium, high" hidden>
+        <div id="reasoningEffortNote" class="model-capability-info"></div>
+      </div>
 
       <!-- <div class="note">Cloud LLM provider support is a placeholder for now. API integration is not yet available.</div> -->
     </div>
@@ -2622,6 +2617,7 @@ Important rules:
         "condition_stimuli",
         "model_name",
         "temperature",
+        "reasoning_effort",
         "validation",
         "invalid_questions",
         "retry_count",
@@ -2653,6 +2649,7 @@ Important rules:
         condition_stimuli: preview.stimuli,
         model_name: getSelectedModelName(),
         temperature: document.getElementById("temperature")?.value || "0",
+        reasoning_effort: getSelectedReasoningEffortLabel(),
         validation: "",
         invalid_questions: "",
         retry_count: "",
@@ -2832,8 +2829,9 @@ Important rules:
             else if (key === "Temperature")        config.temperature = val;
             else if (key === "Number of Images")   config.imageCount = parseInt(val) || 0;
             else if (key === "Reasoning Effort") {
+              // "Default (…)", "Not available…", "Not applicable…" → no setting; a level label → its value; else typed text
               const match = Object.entries(REASONING_EFFORT_LABELS).find(([, label]) => label === val);
-              config.reasoningEffort = match ? match[0] : "";
+              config.reasoningEffort = /^(Default|Not available|Not applicable)/.test(val) ? "" : (match ? match[0] : val.toLowerCase());
             }
             else if (key === "Persona Source") {
               config.personaSource = val.includes("No persona") ? "none"
@@ -2927,9 +2925,12 @@ Important rules:
       document.getElementById("studyName").value = config.studyName || "";
       document.getElementById("sampleCount").value = config.sampleCount || "";
       document.getElementById("temperature").value = config.temperature || "0";
-      // Older Study Info files have no Reasoning Effort line: keep the current selection
-      const effortSel = document.getElementById("reasoningEffort");
-      if (effortSel && config.reasoningEffort !== undefined) effortSel.value = config.reasoningEffort;
+      // Older Study Info files have no Reasoning Effort line: keep the current selection. Otherwise the level is
+      // applied once the matching model is selected (provider and model are not part of the Study Info file).
+      if (config.reasoningEffort !== undefined) {
+        _pendingReasoningEffort = config.reasoningEffort;
+        updateReasoningEffortOptions();
+      }
 
       const personaSel = document.getElementById("personaSelection");
       if (personaSel) { personaSel.value = config.personaSource || "default"; personaSel.dispatchEvent(new Event("change")); }
@@ -3051,7 +3052,7 @@ Important rules:
         new Paragraph({ text: `Total Samples: ${totalSamples}` }),
         new Paragraph({ text: `Persona Source: ${personaLabel}` }),
         new Paragraph({ text: `Number of Images: ${imageCount}` }),
-        new Paragraph({ text: `Reasoning Effort: ${REASONING_EFFORT_LABELS[document.getElementById("reasoningEffort")?.value || ""] || "Model default"}` }),
+        new Paragraph({ text: `Reasoning Effort: ${getSelectedReasoningEffortLabel() || "Not applicable (local model)"}` }),
 
         new Paragraph({ text: "Generic Instruction for LLM Input", heading: HeadingLevel.HEADING_2 }),
         new Paragraph({ text: genericInstruction }),
@@ -3837,14 +3838,159 @@ Important rules:
     // ── Reasoning effort ─────────────────────────────────────────────────────
     // One UI choice, translated to each provider's own request field. If the model rejects it, the request is
     // retried without it and the rest of the run uses the model's default effort (see callCloudModel).
-    const REASONING_EFFORT_LABELS = { "": "Model default", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+    const REASONING_EFFORT_LABELS = { none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+    const EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+    // Reasoning levels for the models listed in the direct-provider dropdowns (checked 2026-12).
+    //   OpenAI: model pages at developers.openai.com/api/docs/models/<model>
+    //   Claude: platform.claude.com/docs/en/build-with-claude/effort (Opus 4.5 is the only 4.x model with an effort setting;
+    //           the others use a separate thinking budget, which SEDG doesn't offer)
+    //   Gemini 2.5: Google's thinking docs (levels map to a thinking budget, see GEMINI_25_THINKING_BUDGET)
+    // levels: [] = model has no effort setting. OpenRouter models are looked up live in OpenRouter's model catalog instead.
+    const DIRECT_REASONING_MODELS = {
+      "gpt-5.5":           { levels: ["none", "low", "medium", "high", "xhigh"], defaultLabel: "Medium" },
+      "gpt-5.4":           { levels: ["none", "low", "medium", "high", "xhigh"], defaultLabel: "None" },
+      "gpt-5.4-mini":      { levels: ["none", "low", "medium", "high", "xhigh"], defaultLabel: "None" },
+      "gpt-4.1":           { levels: [], reason: "This model does not reason." },
+      "gpt-4.1-mini":      { levels: [], reason: "This model does not reason." },
+      "gpt-4o-mini":       { levels: [], reason: "This model does not reason." },
+      "claude-opus-4-5":   { levels: ["low", "medium", "high"], defaultLabel: "High" },
+      "claude-sonnet-4-5": { levels: [], reason: "This model has no effort setting (it uses a separate thinking budget, which is off)." },
+      "claude-sonnet-4-20250514": { levels: [], reason: "This model has no effort setting (it uses a separate thinking budget, which is off)." },
+      "claude-haiku-4-5":  { levels: [], reason: "This model has no effort setting (it uses a separate thinking budget, which is off)." },
+      "gemini-2.5-pro":        { levels: ["low", "medium", "high"], defaultLabel: "Dynamic, set by the model" },
+      "gemini-2.5-flash":      { levels: ["low", "medium", "high"], defaultLabel: "Dynamic, set by the model" },
+      "gemini-2.5-flash-lite": { levels: ["low", "medium", "high"], defaultLabel: "Off" }
+    };
+
+    // OpenRouter publishes each model's supported levels and default in its public model catalog
+    let _openRouterCatalogPromise = null;
+    function loadOpenRouterCatalog() {
+      if (!_openRouterCatalogPromise) {
+        _openRouterCatalogPromise = fetch("https://openrouter.ai/api/v1/models")
+          .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+          .then(json => new Map((json.data || []).map(m => [m.id, m])))
+          .catch(err => { _openRouterCatalogPromise = null; throw err; });
+      }
+      return _openRouterCatalogPromise;
+    }
+
+    // Returns { kind: "levels", levels, defaultLabel } | { kind: "unsupported", reason } | { kind: "unknown" }
+    function describeOpenRouterReasoning(catalogModel) {
+      if (!catalogModel) return { kind: "unknown" };
+      const r = catalogModel.reasoning;
+      if (!r) return { kind: "unsupported", reason: "This model does not reason." };
+      // Budget-based models (e.g. Claude, Gemini) list no named levels; OpenRouter converts low/medium/high to a budget
+      const levels = (r.supported_efforts && r.supported_efforts.length)
+        ? EFFORT_ORDER.filter(l => r.supported_efforts.includes(l))
+        : ["low", "medium", "high"];
+      let defaultLabel = "set by the model";
+      if (r.default_enabled === false) defaultLabel = "Off";
+      else if (r.default_effort) defaultLabel = REASONING_EFFORT_LABELS[r.default_effort] || r.default_effort;
+      return { kind: "levels", levels, defaultLabel };
+    }
+
+    let _pendingReasoningEffort = null; // from a loaded Study Info file, applied once the matching option exists
+    let _reasoningUpdateSeq = 0;
+
+    async function updateReasoningEffortOptions() {
+      const section = document.getElementById("reasoningEffortSection");
+      const select = document.getElementById("reasoningEffort");
+      const other = document.getElementById("reasoningEffortOther");
+      const note = document.getElementById("reasoningEffortNote");
+      if (!section || !select || !other || !note) return;
+
+      const provider = document.getElementById("cloudModelProvider")?.value || "";
+      section.hidden = !provider;
+      if (!provider) return;
+
+      const seq = ++_reasoningUpdateSeq;
+      const model = getSelectedModelName();
+      const previous = _pendingReasoningEffort ?? (other.hidden ? select.value : other.value.trim());
+
+      let info;
+      if (!model) {
+        info = { kind: "nomodel" };
+      } else if (provider === "openrouter") {
+        note.textContent = "Checking which reasoning levels this model supports…";
+        try {
+          info = describeOpenRouterReasoning((await loadOpenRouterCatalog()).get(model));
+        } catch (_) {
+          info = { kind: "unknown" };
+        }
+        if (seq !== _reasoningUpdateSeq) return; // the model changed while the catalog was loading
+      } else {
+        info = DIRECT_REASONING_MODELS[model] ? { kind: DIRECT_REASONING_MODELS[model].levels.length ? "levels" : "unsupported", ...DIRECT_REASONING_MODELS[model] } : { kind: "unknown" };
+      }
+
+      select.innerHTML = "";
+      other.hidden = true;
+      select.hidden = false;
+      select.disabled = false;
+
+      if (info.kind === "nomodel") {
+        select.innerHTML = `<option value="">Default</option>`;
+        select.disabled = true;
+        note.textContent = "Select a model to see its reasoning levels.";
+      } else if (info.kind === "unsupported") {
+        select.innerHTML = `<option value="">Not available for this model</option>`;
+        select.disabled = true;
+        note.textContent = info.reason;
+      } else if (info.kind === "levels") {
+        select.innerHTML = `<option value="">Default (${escapeHTML(info.defaultLabel)})</option>` +
+          info.levels.map(l => `<option value="${l}">${REASONING_EFFORT_LABELS[l] || escapeHTML(l)}</option>`).join("");
+        note.textContent = "";
+      } else {
+        // Model not in our list (e.g. "Other"): let the user type the level from the model's documentation
+        select.hidden = true;
+        other.hidden = false;
+        note.textContent = "Currently at default. Enter the reasoning effort level from the model's documentation (e.g. low, medium, high), or leave blank.";
+      }
+
+      // Keep the user's (or loaded file's) choice when it is still valid for the new model
+      if (previous) {
+        if (!other.hidden) other.value = previous;
+        else if ([...select.options].some(o => o.value === previous)) select.value = previous;
+      }
+      // A level loaded from a Study Info file waits until a model is selected
+      if (info.kind !== "nomodel") _pendingReasoningEffort = null;
+    }
+
+    // Effort value to send ("" = model default)
+    function getSelectedReasoningEffort() {
+      const section = document.getElementById("reasoningEffortSection");
+      const select = document.getElementById("reasoningEffort");
+      const other = document.getElementById("reasoningEffortOther");
+      if (!section || section.hidden || !select) return "";
+      if (other && !other.hidden) return other.value.trim().toLowerCase();
+      return select.disabled ? "" : select.value;
+    }
+
+    // Human-readable choice, as shown in the dropdown (e.g. "Default (Medium)", "High", "Not available for this model")
+    function getSelectedReasoningEffortLabel() {
+      const isCloud = document.querySelector('input[name="llmProviderType"]:checked')?.value === "cloud";
+      const select = document.getElementById("reasoningEffort");
+      const other = document.getElementById("reasoningEffortOther");
+      if (!isCloud || !select) return "";
+      if (other && !other.hidden) return other.value.trim() || "Default";
+      return select.options[select.selectedIndex]?.text || "Default";
+    }
+
+    document.addEventListener("change", (e) => {
+      if (e.target?.id === "cloudModelProvider" || /ModelChoice$/.test(e.target?.id || "")) updateReasoningEffortOptions();
+    });
+    document.addEventListener("input", (e) => {
+      if (/^(openAi|gemini|claude|openRouter)ModelChoiceOther$/.test(e.target?.id || "")) updateReasoningEffortOptions();
+    });
+    // Browsers can restore a previously chosen provider/model on reload
+    window.addEventListener("load", () => updateReasoningEffortOptions());
     // Claude has no "minimal" level
     const CLAUDE_EFFORT = { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" };
     // Gemini 2.5 models take a thinking-token budget instead of a level
     const GEMINI_25_THINKING_BUDGET = { minimal: 512, low: 1024, medium: 4096, high: 16384, xhigh: 24576, max: 24576 };
     const REASONING_REJECT_STATUSES = new Set([400, 422]);
 
-    let _reasoningRun = { requested: "", rejected: false, note: "" };
+    let _reasoningRun = { requested: "", requestedLabel: "", defaultLabel: "", rejected: false, note: "" };
 
     function activeReasoningEffort() {
       return _reasoningRun.rejected ? "" : _reasoningRun.requested;
@@ -3858,18 +4004,17 @@ Important rules:
     }
 
     function geminiThinkingConfig(modelName, effort) {
-      return modelName.toLowerCase().startsWith("gemini-2.5")
-        ? { thinkingBudget: GEMINI_25_THINKING_BUDGET[effort] }
+      const budget = GEMINI_25_THINKING_BUDGET[effort];
+      return (modelName.toLowerCase().startsWith("gemini-2.5") && budget)
+        ? { thinkingBudget: budget }
         : { thinkingLevel: effort };
     }
 
+    // { requested, applied } as text for the output column, manifest and log
     function reasoningEffortSummary() {
-      const requested = _reasoningRun.requested;
-      if (!requested) return { requested: "Model default", applied: "Model default" };
-      const label = REASONING_EFFORT_LABELS[requested] || requested;
-      return _reasoningRun.rejected
-        ? { requested: label, applied: "Model default (level not supported by this model)" }
-        : { requested: label, applied: label };
+      const requestedLabel = _reasoningRun.requestedLabel || "Default";
+      if (!_reasoningRun.requested || !_reasoningRun.rejected) return { requested: requestedLabel, applied: requestedLabel };
+      return { requested: requestedLabel, applied: `${_reasoningRun.defaultLabel || "Default"} — ${requestedLabel} not accepted by the model` };
     }
     // ────────────────────────────────────────────────────────────────────────
 
@@ -4655,8 +4800,16 @@ Important rules:
       const previewArea = document.getElementById("previewArea");
 
       _initLog("Cloud");
-      _reasoningRun = { requested: document.getElementById("reasoningEffort")?.value || "", rejected: false, note: "" };
-      _log(`Reasoning effort requested: ${REASONING_EFFORT_LABELS[_reasoningRun.requested] || _reasoningRun.requested}`);
+      const effortSelect = document.getElementById("reasoningEffort");
+      _reasoningRun = {
+        requested: getSelectedReasoningEffort(),
+        requestedLabel: getSelectedReasoningEffortLabel(),
+        // First option is "Default (…)" when the model has known levels
+        defaultLabel: (effortSelect && !effortSelect.hidden && effortSelect.options[0]?.text.startsWith("Default")) ? effortSelect.options[0].text : "Default",
+        rejected: false,
+        note: ""
+      };
+      _log(`Reasoning effort: ${_reasoningRun.requestedLabel || "Default"}${_reasoningRun.requested ? ` (sent as "${_reasoningRun.requested}")` : " (nothing sent)"}`);
 
       if (previewArea) {
         previewArea.innerHTML = `
@@ -4806,13 +4959,14 @@ Important rules:
       await loadSiteMetrics();
 
       cloudGenerationReasoning = reasoningEffortSummary();
+      // The column records what was actually applied (it differs from the request only when the model rejected the level)
+      for (const row of rows) row.reasoning_effort = cloudGenerationReasoning.applied;
       _log(`=== GENERATION COMPLETE — ${totalSamples} responses — reasoning effort applied: ${cloudGenerationReasoning.applied} ===`);
-      const reasoningNote = !_reasoningRun.requested
-        ? ""
-        : _reasoningRun.rejected
-          ? `<p style="font-size:13px;color:#d97706;"><strong>Reasoning effort:</strong> ${escapeHTML(modelName)} did not accept
-             “${escapeHTML(cloudGenerationReasoning.requested)}”, so responses were generated at the model's default effort.</p>`
-          : `<p style="font-size:13px;color:#475569;"><strong>Reasoning effort:</strong> ${escapeHTML(cloudGenerationReasoning.applied)}</p>`;
+      const reasoningNote = _reasoningRun.rejected
+        ? `<p style="font-size:13px;color:#d97706;"><strong>Reasoning effort:</strong> ${escapeHTML(modelName)} did not accept
+           “${escapeHTML(cloudGenerationReasoning.requested)}”, so responses were generated at the model's default
+           (${escapeHTML(_reasoningRun.defaultLabel)}).</p>`
+        : `<p style="font-size:13px;color:#475569;"><strong>Reasoning effort:</strong> ${escapeHTML(cloudGenerationReasoning.applied)}</p>`;
 
       previewArea.innerHTML = `
         <div class="preview-box">
