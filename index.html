@@ -403,6 +403,40 @@
     .scale-label-input { width: 72px; padding: 6px 4px; font-size: 12px; text-align: center; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; }
     .scale-hint { font-size: 12px; color: #64748b; margin-top: 6px; }
 
+    /* Community tabs: Raise an issue · Join the conversation · Research using SEDG */
+    .community-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 2px solid #c7d7fe; margin-bottom: 14px; }
+    .community-tabs button { margin: 0; width: auto; background: transparent; color: #1e3a8a; border: none; border-bottom: 3px solid transparent; border-radius: 0; padding: 8px 14px; font-size: 16px; font-weight: 600; cursor: pointer; margin-bottom: -2px; }
+    .community-tabs button[aria-selected="true"] { border-bottom-color: #2563eb; color: #1d4ed8; }
+    .community-tabs button:hover { background: rgba(37,99,235,0.06); }
+    .community-intro { margin: 0 0 12px; color: #334155; font-size: 14px; }
+    .community-footnote { margin: 14px 0 0; color: #64748b; font-size: 13px; }
+    .community-actions { margin-bottom: 10px; }
+    .community-actions .comment-post-btn, .community-form .comment-post-btn, .community-form .comment-cancel-btn { width: auto; margin: 0; }
+    .community-form { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px; margin-bottom: 12px; }
+    .community-form input, .community-form textarea { width: 100%; box-sizing: border-box; margin: 0 0 8px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 14px; }
+    .topic-list, .research-list { display: flex; flex-direction: column; gap: 10px; }
+    .topic-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; }
+    .topic-card > button { all: unset; box-sizing: border-box; display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; }
+    .topic-card > button:focus-visible { outline: 3px solid #93c5fd; border-radius: 10px; }
+    .topic-title { font-weight: 600; color: #0f172a; }
+    .topic-meta { font-size: 12px; color: #64748b; white-space: nowrap; }
+    .topic-thread { border-top: 1px solid #e2e8f0; padding: 10px 14px 12px; }
+    .topic-post { padding: 8px 0; border-bottom: 1px dashed #e2e8f0; font-size: 14px; color: #1e293b; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .topic-post:last-of-type { border-bottom: none; }
+    .topic-post-meta { font-size: 12px; color: #64748b; margin-bottom: 2px; white-space: normal; }
+    .topic-empty { color: #64748b; font-size: 13px; padding: 6px 0; }
+    .research-item { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; }
+    .research-item a.research-title { font-weight: 600; color: #1e3a8a; text-decoration: none; }
+    .research-item a.research-title:hover { text-decoration: underline; }
+    .research-meta { font-size: 13px; color: #475569; margin-top: 4px; }
+    .research-pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; font-size: 13px; color: #475569; }
+    .research-pager button { width: auto; margin: 0; padding: 6px 12px; font-size: 13px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; cursor: pointer; }
+    .research-pager button:disabled { opacity: 0.45; cursor: default; }
+    /* display rules above must not override the hidden attribute */
+    #commentsSection [hidden] { display: none !important; }
+    #conversationNotice { margin: 0 0 10px; }
+    .community-actions .comment-post-btn:disabled { background: #94a3b8; cursor: not-allowed; transition: none; }
+
     /* Help chat: floating launcher + non-blocking panel (bottom-right) */
     #sedgHelpLauncher { position: fixed; right: 20px; bottom: 20px; z-index: 900; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
     #sedgHelpBubble { background: #fff; color: #1e293b; border: 1px solid #cbd5e1; border-radius: 12px; padding: 6px 12px; font-size: 13px; font-weight: 600; box-shadow: 0 2px 8px rgba(15,23,42,0.12); cursor: pointer; position: relative; }
@@ -425,6 +459,9 @@
     #sedgHelpButton:focus-visible, #sedgHelpBubble:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
     #sedgHelpPanel { position: fixed; right: 20px; bottom: 20px; z-index: 901; width: min(380px, calc(100vw - 32px)); height: min(560px, calc(100vh - 40px)); background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; box-shadow: 0 8px 28px rgba(15,23,42,0.22); display: flex; flex-direction: column; overflow: hidden; font-size: 14px; }
     #sedgHelpPanel header { background: #1e40af; color: #fff; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .sedg-help-title { display: flex; align-items: center; gap: 8px; }
+    .sedg-help-avatar { width: 30px; height: 30px; border-radius: 50%; background: #dbeafe; border: 2px solid #fff; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; flex: none; }
+    #sedgHelpPanel header > span:last-child { display: flex; align-items: center; gap: 4px; }
     #sedgHelpPanel header button { background: transparent; border: none; color: #fff; font-size: 20px; cursor: pointer; line-height: 1; padding: 0 4px; }
     #sedgHelpAccount { padding: 8px 14px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; font-size: 12px; color: #475569; }
     #sedgHelpAccount button { font-size: 12px; padding: 4px 9px; border: 1px solid #cbd5e1; border-radius: 5px; background: #fff; cursor: pointer; color: #1e293b; }
@@ -950,30 +987,65 @@ Important rules:
     </div>
 
     <!-- Download / Comments section -->
+    <!-- Community: Raise an issue (comments) · Join the conversation · Research using SEDG -->
     <div class="section" id="commentsSection">
-      <h2>Comments</h2>
+      <div class="community-tabs" role="tablist" aria-label="Community">
+        <button type="button" role="tab" id="tabIssue" aria-controls="panelIssue" aria-selected="true" onclick="showCommunityTab('issue')">Raise an issue</button>
+        <button type="button" role="tab" id="tabConversation" aria-controls="panelConversation" aria-selected="false" tabindex="-1" onclick="showCommunityTab('conversation')">Join the conversation</button>
+        <button type="button" role="tab" id="tabResearch" aria-controls="panelResearch" aria-selected="false" tabindex="-1" onclick="showCommunityTab('research')">Research using SEDG</button>
+      </div>
 
-      <div class="comment-input-row">
-        <div class="comment-input-avatar-sm">?</div>
-        <div class="comment-input-wrap">
-          <textarea class="comment-input-pill" id="commentText" placeholder="Share your thoughts here..."
-            rows="1" onfocus="expandMainInput()" oninput="autoResizeTA(this)"></textarea>
-          <div class="comment-input-expanded" id="commentInputExpanded" style="display:none;">
-            <input type="text" class="comment-name-pill" id="commentName" placeholder="Your name (leave blank for Anonymous)">
-            <div class="comment-input-actions">
-              <button class="comment-cancel-btn" type="button" onclick="collapseMainInput()">Cancel</button>
-              <button class="comment-post-btn" type="button" onclick="submitComment()">Post</button>
+      <div id="panelIssue" role="tabpanel" aria-labelledby="tabIssue">
+        <div class="comment-input-row">
+          <div class="comment-input-avatar-sm">?</div>
+          <div class="comment-input-wrap">
+            <textarea class="comment-input-pill" id="commentText" placeholder="Describe an issue or share feedback..."
+              rows="1" onfocus="expandMainInput()" oninput="autoResizeTA(this)"></textarea>
+            <div class="comment-input-expanded" id="commentInputExpanded" style="display:none;">
+              <input type="text" class="comment-name-pill" id="commentName" placeholder="Your name (leave blank for Anonymous)">
+              <div class="comment-input-actions">
+                <button class="comment-cancel-btn" type="button" onclick="collapseMainInput()">Cancel</button>
+                <button class="comment-post-btn" type="button" onclick="submitComment()">Post</button>
+              </div>
+              <div id="commentStatus" class="note" style="margin-top:4px;"></div>
             </div>
-            <div id="commentStatus" class="note" style="margin-top:4px;"></div>
           </div>
         </div>
+
+        <div class="comment-sort-row">
+          <button id="commentSortBtn" class="comment-sort-toggle" onclick="toggleCommentSort()" title="Toggle sort order">&#8595; Latest</button>
+        </div>
+
+        <div id="commentList" class="comment-list-scroll"></div>
       </div>
 
-      <div class="comment-sort-row">
-        <button id="commentSortBtn" class="comment-sort-toggle" onclick="toggleCommentSort()" title="Toggle sort order">&#8595; Latest</button>
+      <div id="panelConversation" role="tabpanel" aria-labelledby="tabConversation" hidden>
+        <p class="community-intro">Discuss synthetic data with other SEDG users. Open a topic to read and reply, or start your own.</p>
+        <div id="conversationNotice" class="note" hidden></div>
+        <div class="community-actions">
+          <button type="button" class="comment-post-btn" id="newTopicBtn" onclick="toggleNewTopicForm(true)">+ Start a topic</button>
+        </div>
+        <div id="newTopicForm" class="community-form" hidden>
+          <input type="text" id="newTopicTitle" maxlength="150" placeholder="Topic title (e.g. How many respondents per condition?)" aria-label="Topic title">
+          <input type="text" id="newTopicName" maxlength="60" placeholder="Your name (leave blank for Anonymous)" aria-label="Your name">
+          <div class="comment-input-actions">
+            <button class="comment-cancel-btn" type="button" onclick="toggleNewTopicForm(false)">Cancel</button>
+            <button class="comment-post-btn" type="button" onclick="submitNewTopic()">Post topic</button>
+          </div>
+        </div>
+        <div id="topicList" class="topic-list"></div>
       </div>
 
-      <div id="commentList" class="comment-list-scroll"></div>
+      <div id="panelResearch" role="tabpanel" aria-labelledby="tabResearch" hidden>
+        <p class="community-intro">Research papers that cite or use SEDG, found automatically through <a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a>.</p>
+        <div id="researchList" class="research-list"></div>
+        <div id="researchPager" class="research-pager" hidden>
+          <button type="button" id="researchPrev" onclick="changeResearchPage(-1)">&lsaquo; Previous</button>
+          <span id="researchPageInfo"></span>
+          <button type="button" id="researchNext" onclick="changeResearchPage(1)">Next &rsaquo;</button>
+        </div>
+        <p class="community-footnote">Missing a paper that uses SEDG? <a href="#commentsSection" onclick="event.preventDefault(); showCommunityTab('issue'); document.getElementById('commentText')?.focus();">Let us know under Raise an issue</a>.</p>
+      </div>
     </div>
   </div>
 
@@ -1028,8 +1100,35 @@ Important rules:
   </div>
   <div id="sedgHelpPanel" role="dialog" aria-label="SEDG Helper" hidden>
     <header>
-      <strong>SEDG Helper</strong>
+      <span class="sedg-help-title"><span class="sedg-help-avatar"><svg width="30" height="30" viewBox="5 2 50 50" aria-hidden="true">
+        <g>
+          <g>
+            <path d="M19 19 L16 5 L26 14 Z" fill="#9a5b2e"/>
+            <path d="M19.5 16.5 L18 9 L23.5 14 Z" fill="#f5b7a8"/>
+          </g>
+          <path d="M41 19 L44 5 L34 14 Z" fill="#9a5b2e"/>
+          <path d="M40.5 16.5 L42 9 L36.5 14 Z" fill="#f5b7a8"/>
+          <path d="M23 13 Q30 3 37 13 Q34 9 30 11 Q26 9 23 13 Z" fill="#5b3415"/>
+          <ellipse cx="30" cy="30" rx="14" ry="17" fill="#b9773f"/>
+          <path d="M28 15 Q30 13 32 15 L31 30 Q30 32 29 30 Z" fill="#fff4e6"/>
+          <ellipse cx="30" cy="41" rx="11" ry="8" fill="#ecc9a3"/>
+          <ellipse cx="25.5" cy="40" rx="1.6" ry="2.2" fill="#6b3a17"/>
+          <ellipse cx="34.5" cy="40" rx="1.6" ry="2.2" fill="#6b3a17"/>
+          <path d="M26 45.5 Q30 48.5 34 45.5" fill="none" stroke="#6b3a17" stroke-width="1.6" stroke-linecap="round"/>
+          <circle cx="19.5" cy="35" r="2.6" fill="#f59e9e" opacity="0.6"/>
+          <circle cx="40.5" cy="35" r="2.6" fill="#f59e9e" opacity="0.6"/>
+          <g>
+            <circle cx="23" cy="27" r="3" fill="#1e293b"/>
+            <circle cx="37" cy="27" r="3" fill="#1e293b"/>
+            <circle cx="24" cy="26" r="1" fill="#fff"/>
+            <circle cx="38" cy="26" r="1" fill="#fff"/>
+          </g>
+        </g>
+      </svg></span><strong>SEDG Helper</strong></span>
       <span>
+        <button type="button" id="sedgHelpAccountBtn" onclick="toggleSedgHelpAccount()" title="Account" aria-label="Account" aria-expanded="false" hidden>
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5" r="3" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M2.5 14.5c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
         <button type="button" onclick="clearSedgHelp()" title="Start a new chat" aria-label="Start a new chat">&#8635;</button>
         <button type="button" onclick="closeSedgHelp()" title="Close" aria-label="Close SEDG Helper">&times;</button>
       </span>
@@ -5225,6 +5324,248 @@ Important rules:
 
   </script>
 
+  <!-- Community tabs logic (own script, so a problem here can't stop the rest of SEDG from loading) -->
+  <script id="sedg-community">
+    // ── Community tabs ───────────────────────────────────────────────────────
+    // "Join the conversation" uses its own Supabase tables (discussion_topics, discussion_posts — see
+    // supabase/discussion_tables.sql), separate from the comments table, so it can't affect "Raise an issue".
+    // "Research using SEDG" is filled automatically from OpenAlex: papers citing the SEDG paper or mentioning the site.
+
+    const COMMUNITY_TABS = { issue: ["tabIssue", "panelIssue"], conversation: ["tabConversation", "panelConversation"], research: ["tabResearch", "panelResearch"] };
+    const SEED_TOPICS = [
+      "Can You Tell Synthetic Responses from Human Responses?",
+      "When Does Synthetic Data Help—and Where Does It Fall Short?",
+      "Do Personas Actually Improve Synthetic Data Quality?",
+      "Can Synthetic Data Replicate Findings from Human Studies?"
+    ];
+    let _conversationLoaded = false;
+    let _conversationReady = true;   // false until the discussion tables exist in Supabase
+    let _openTopicId = null;
+
+    function showCommunityTab(name) {
+      for (const [key, [tabId, panelId]] of Object.entries(COMMUNITY_TABS)) {
+        const active = key === name;
+        const tab = document.getElementById(tabId);
+        tab?.setAttribute("aria-selected", String(active));
+        if (tab) tab.tabIndex = active ? 0 : -1;
+        const panel = document.getElementById(panelId);
+        if (panel) panel.hidden = !active;
+      }
+      if (name === "conversation" && !_conversationLoaded) loadTopics();
+      if (name === "research" && !_researchLoaded) loadResearch();
+    }
+
+    // Arrow keys move between tabs (standard tab-list keyboard behaviour)
+    document.querySelector(".community-tabs")?.addEventListener("keydown", (e) => {
+      if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      const names = Object.keys(COMMUNITY_TABS);
+      const current = names.findIndex(n => document.getElementById(COMMUNITY_TABS[n][0])?.getAttribute("aria-selected") === "true");
+      const next = names[(current + (e.key === "ArrowRight" ? 1 : names.length - 1)) % names.length];
+      showCommunityTab(next);
+      document.getElementById(COMMUNITY_TABS[next][0])?.focus();
+    });
+
+    function formatCommunityDate(iso) {
+      const d = new Date(iso);
+      return isNaN(d) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    }
+
+    // ---- Join the conversation ----
+    function isMissingTableError(error) {
+      return !!error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|could not find the table/i.test(error.message || ""));
+    }
+
+    async function loadTopics() {
+      const list = document.getElementById("topicList");
+      const notice = document.getElementById("conversationNotice");
+      if (!list) return;
+      list.innerHTML = `<div class="topic-empty">Loading topics…</div>`;
+      try {
+        const { data: topics, error } = await supabaseClient.from("discussion_topics").select("id, title, name, created_at").order("created_at", { ascending: true }).order("id", { ascending: true });
+        if (error) throw error;
+        const { data: posts, error: postError } = await supabaseClient.from("discussion_posts").select("topic_id");
+        if (postError) throw postError;
+        const counts = {};
+        for (const p of posts || []) counts[p.topic_id] = (counts[p.topic_id] || 0) + 1;
+        _conversationReady = true;
+        _conversationLoaded = true;
+        if (notice) notice.hidden = true;
+        renderTopics(topics || [], counts);
+      } catch (error) {
+        // Tables not created yet (or Supabase unreachable): show the starter topics read-only
+        _conversationReady = false;
+        if (notice) {
+          notice.hidden = false;
+          notice.textContent = isMissingTableError(error)
+            ? "Discussions are being set up. You can read the starter topics now; posting opens soon."
+            : "Couldn't load the discussion right now. Please try again later.";
+        }
+        renderTopics(SEED_TOPICS.map((title, i) => ({ id: `seed-${i}`, title, name: "SEDG team", created_at: null })), {});
+      }
+      const newTopicBtn = document.getElementById("newTopicBtn");
+      if (newTopicBtn) newTopicBtn.disabled = !_conversationReady;
+    }
+
+    function renderTopics(topics, counts) {
+      const list = document.getElementById("topicList");
+      if (!topics.length) { list.innerHTML = `<div class="topic-empty">No topics yet. Start the first one!</div>`; return; }
+      list.innerHTML = topics.map(t => {
+        const n = counts[t.id] || 0;
+        const by = t.name ? `started by ${escapeHTML(t.name)}` : "started by Anonymous";
+        return `<div class="topic-card" data-topic-id="${escapeHTML(String(t.id))}">
+          <button type="button" aria-expanded="false" onclick="toggleTopic(this.parentElement)">
+            <span class="topic-title">${escapeHTML(t.title)}</span>
+            <span class="topic-meta">${n} ${n === 1 ? "reply" : "replies"} · ${by}</span>
+          </button>
+          <div class="topic-thread" hidden></div>
+        </div>`;
+      }).join("");
+    }
+
+    async function toggleTopic(card) {
+      const button = card.querySelector(":scope > button");
+      const thread = card.querySelector(".topic-thread");
+      const opening = thread.hidden;
+      // one topic open at a time keeps the page tidy
+      document.querySelectorAll(".topic-card .topic-thread").forEach(t => { t.hidden = true; t.previousElementSibling?.setAttribute("aria-expanded", "false"); });
+      if (!opening) { _openTopicId = null; return; }
+      thread.hidden = false;
+      button.setAttribute("aria-expanded", "true");
+      _openTopicId = card.dataset.topicId;
+      await loadPosts(card);
+    }
+
+    async function loadPosts(card) {
+      const thread = card.querySelector(".topic-thread");
+      const topicId = card.dataset.topicId;
+      if (!_conversationReady || topicId.startsWith("seed-")) {
+        thread.innerHTML = `<div class="topic-empty">Replies open once discussions are set up.</div>`;
+        return;
+      }
+      thread.innerHTML = `<div class="topic-empty">Loading replies…</div>`;
+      const { data: posts, error } = await supabaseClient.from("discussion_posts").select("id, name, comment, created_at").eq("topic_id", topicId).order("created_at", { ascending: true });
+      if (error) { thread.innerHTML = `<div class="topic-empty">Couldn't load replies. Please try again.</div>`; return; }
+      const postsHtml = (posts || []).length
+        ? posts.map(p => `<div class="topic-post"><div class="topic-post-meta"><strong>${escapeHTML(p.name || "Anonymous")}</strong> · ${formatCommunityDate(p.created_at)}</div>${escapeHTML(p.comment)}</div>`).join("")
+        : `<div class="topic-empty">No replies yet. Be the first to share your view.</div>`;
+      thread.innerHTML = postsHtml + `
+        <div class="community-form" style="margin:10px 0 0;">
+          <textarea rows="2" maxlength="2000" placeholder="Add your reply…" aria-label="Your reply"></textarea>
+          <input type="text" maxlength="60" placeholder="Your name (leave blank for Anonymous)" aria-label="Your name">
+          <div class="comment-input-actions"><button class="comment-post-btn" type="button" onclick="submitPost(this.closest('.topic-card'))">Reply</button></div>
+          <div class="note" style="margin-top:4px;" hidden></div>
+        </div>`;
+    }
+
+    async function submitPost(card) {
+      const form = card.querySelector(".topic-thread .community-form");
+      const text = form.querySelector("textarea").value.trim();
+      const name = form.querySelector("input").value.trim();
+      const status = form.querySelector(".note");
+      if (!text) { status.hidden = false; status.textContent = "Please write a reply first."; return; }
+      const { error } = await supabaseClient.from("discussion_posts").insert([{ topic_id: Number(card.dataset.topicId), name: name || null, comment: text.slice(0, 2000) }]);
+      if (error) { status.hidden = false; status.textContent = "Couldn't post your reply. Please try again."; return; }
+      await loadPosts(card);
+      // keep the reply count in the topic header current
+      const meta = card.querySelector(".topic-meta");
+      const n = card.querySelectorAll(".topic-post").length;
+      if (meta) meta.textContent = meta.textContent.replace(/^\d+ repl(y|ies)/, `${n} ${n === 1 ? "reply" : "replies"}`);
+    }
+
+    function toggleNewTopicForm(open) {
+      const form = document.getElementById("newTopicForm");
+      if (!form) return;
+      form.hidden = !open;
+      if (open) document.getElementById("newTopicTitle")?.focus();
+    }
+
+    async function submitNewTopic() {
+      const titleEl = document.getElementById("newTopicTitle");
+      const title = titleEl.value.trim();
+      const name = document.getElementById("newTopicName").value.trim();
+      const notice = document.getElementById("conversationNotice");
+      if (title.length < 3) { notice.hidden = false; notice.textContent = "Please give your topic a title (at least 3 characters)."; titleEl.focus(); return; }
+      const { error } = await supabaseClient.from("discussion_topics").insert([{ title: title.slice(0, 150), name: name || null }]);
+      if (error) { notice.hidden = false; notice.textContent = "Couldn't create the topic. Please try again."; return; }
+      titleEl.value = ""; document.getElementById("newTopicName").value = "";
+      toggleNewTopicForm(false);
+      await loadTopics();
+    }
+
+    // ---- Research using SEDG (OpenAlex) ----
+    const SEDG_OPENALEX_ID = "W7171651352";   // the SEDG paper (SSRN 7067859)
+    const RESEARCH_PAGE_SIZE = 5;
+    let _researchLoaded = false;
+    let _researchItems = [];
+    let _researchPage = 0;
+
+    async function fetchOpenAlexWorks(params) {
+      const fields = "id,display_name,publication_year,publication_date,doi,authorships,primary_location";
+      const url = `https://api.openalex.org/works?${params}&per-page=200&select=${fields}`;
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`OpenAlex HTTP ${response.status}`);
+      return (await response.json()).results || [];
+    }
+
+    async function loadResearch() {
+      const list = document.getElementById("researchList");
+      if (!list) return;
+      list.innerHTML = `<div class="topic-empty">Looking up papers…</div>`;
+      try {
+        // Papers that formally cite the SEDG paper, plus papers that mention the SEDG website
+        const [citing, mentioning] = await Promise.all([
+          fetchOpenAlexWorks(`filter=cites:${SEDG_OPENALEX_ID}`),
+          fetchOpenAlexWorks(`search=${encodeURIComponent('"synthstudy.vercel.app"')}`)
+        ]);
+        const byId = new Map();
+        for (const w of [...citing, ...mentioning]) {
+          if (!w?.id || w.id.endsWith(SEDG_OPENALEX_ID)) continue;   // not the SEDG paper itself
+          byId.set(w.id, w);
+        }
+        _researchItems = [...byId.values()].sort((a, b) => String(b.publication_date || b.publication_year).localeCompare(String(a.publication_date || a.publication_year)));
+        _researchLoaded = true;
+        _researchPage = 0;
+        renderResearch();
+      } catch (_) {
+        list.innerHTML = `<div class="topic-empty">Couldn't reach OpenAlex right now. Please try again later.</div>`;
+        document.getElementById("researchPager").hidden = true;
+      }
+    }
+
+    function renderResearch() {
+      const list = document.getElementById("researchList");
+      const pager = document.getElementById("researchPager");
+      if (!_researchItems.length) {
+        list.innerHTML = `<div class="topic-empty">No papers found yet.</div>`;
+        pager.hidden = true;
+        return;
+      }
+      const pages = Math.ceil(_researchItems.length / RESEARCH_PAGE_SIZE);
+      _researchPage = Math.min(Math.max(_researchPage, 0), pages - 1);
+      const items = _researchItems.slice(_researchPage * RESEARCH_PAGE_SIZE, (_researchPage + 1) * RESEARCH_PAGE_SIZE);
+      list.innerHTML = items.map(w => {
+        const authors = (w.authorships || []).map(a => a.author?.display_name).filter(Boolean);
+        const authorText = authors.length > 4 ? `${authors.slice(0, 4).join(", ")} et al.` : authors.join(", ");
+        const venue = w.primary_location?.source?.display_name || "";
+        const link = w.doi || w.primary_location?.landing_page_url || w.id;
+        return `<div class="research-item">
+          <a class="research-title" href="${escapeHTML(link)}" target="_blank" rel="noopener">${escapeHTML(w.display_name || "Untitled")}</a>
+          <div class="research-meta">${escapeHTML(authorText)}${venue ? ` · ${escapeHTML(venue)}` : ""}${w.publication_year ? ` · ${w.publication_year}` : ""}</div>
+        </div>`;
+      }).join("");
+      pager.hidden = pages <= 1;
+      document.getElementById("researchPageInfo").textContent = `Page ${_researchPage + 1} of ${pages}`;
+      document.getElementById("researchPrev").disabled = _researchPage === 0;
+      document.getElementById("researchNext").disabled = _researchPage >= pages - 1;
+    }
+
+    function changeResearchPage(delta) {
+      _researchPage += delta;
+      renderResearch();
+    }
+    // ─────────────────────────────────────────────────────────────────────────
+  </script>
+
   <!-- Help chat logic. Kept in its own script so a problem here can never stop the rest of SEDG from loading. -->
   <script id="sedg-help-chat">
     // ── SEDG help chat ───────────────────────────────────────────────────────
@@ -5300,7 +5641,9 @@ When the diagnostics below show an error, explain the likely cause first, then t
     let _sedgHelpHistory = [];   // [{ role: "user" | "assistant", content }]
     let _sedgHelpBusy = false;
     let _sedgOpenRouterPkce = null; // { verifier, state } while a sign-in popup is open
-    let _sedgHelpConnectOpen = false; // user clicked "Change" to connect a different account
+    let _sedgHelpConnectOpen = false; // user clicked "Use a different account"
+    let _sedgHelpAccountOpen = false; // account details shown via the header button
+    let _sedgHelpAnnounced = "";      // last account announced in the chat
 
     // ---- credentials ----
     // Chat account = { provider, key, baseUrl?, model?, via: "key" | "signin" }, kept for this tab only.
@@ -5358,19 +5701,28 @@ When the diagnostics below show an error, explain the likely cause first, then t
       if (problem) { addSedgHelpMessage("system", problem); return; }
       saveHelpAccount(provider === "openai-compatible" ? { provider, key, baseUrl, model, via: "key" } : { provider, key, via: "key" });
       _sedgHelpConnectOpen = false;
-      addSedgHelpMessage("system", `Connected to ${HELP_PROVIDER_NAMES[provider]}. Ask away!`);
+      _sedgHelpAccountOpen = false;
       renderSedgHelpAccount();
     }
 
     function disconnectSedgHelp() {
       forgetHelpAccount();
       _sedgHelpConnectOpen = false;
+      _sedgHelpAccountOpen = false;
+      _sedgHelpAnnounced = "";
       addSedgHelpMessage("system", "Disconnected. The key was removed from this tab.");
       renderSedgHelpAccount();
     }
 
     function showSedgHelpConnect(open) {
       _sedgHelpConnectOpen = open;
+      if (!open) _sedgHelpAccountOpen = false;
+      renderSedgHelpAccount();
+    }
+
+    function toggleSedgHelpAccount() {
+      _sedgHelpAccountOpen = !_sedgHelpAccountOpen;
+      _sedgHelpConnectOpen = false;
       renderSedgHelpAccount();
     }
 
@@ -5530,7 +5882,6 @@ When the diagnostics below show an error, explain the likely cause first, then t
         if (!key) throw new Error("no key returned");
         saveHelpAccount({ provider: "openrouter", key, via: "signin" });
         _sedgHelpConnectOpen = false;
-        addSedgHelpMessage("system", "Signed in with OpenRouter. Messages now use your OpenRouter account.");
       } catch (err) {
         addSedgHelpMessage("system", `Sign-in failed (${err.message}). Please try again.`);
       }
@@ -5617,6 +5968,19 @@ When the diagnostics below show an error, explain the likely cause first, then t
           </div>
           ${creds ? "" : `<div class="sedg-help-hint">Already entered a key in <strong>Proprietary LLM using Cloud</strong> above? It's used automatically.</div>`}`;
       }
+      // Once connected, only the chat shows; the header account button brings the details back
+      box.hidden = !!creds && !_sedgHelpConnectOpen && !_sedgHelpAccountOpen;
+      const accountBtn = document.getElementById("sedgHelpAccountBtn");
+      if (accountBtn) {
+        accountBtn.hidden = !creds;
+        accountBtn.setAttribute("aria-expanded", String(!box.hidden));
+        accountBtn.title = creds ? `Account: ${HELP_PROVIDER_NAMES[creds.provider]} (${creds.model})` : "Account";
+      }
+      const signature = creds ? `${creds.provider}|${creds.model}|${creds.source}` : "";
+      if (signature && signature !== _sedgHelpAnnounced && !_sedgHelpConnectOpen) {
+        _sedgHelpAnnounced = signature;
+        addSedgHelpMessage("system", `Connected: ${HELP_PROVIDER_NAMES[creds.provider]} · ${creds.model} (using ${creds.source}). Change it with the account button above.`);
+      }
       if (send) send.disabled = !creds || _sedgHelpBusy || _sedgHelpConnectOpen;
     }
 
@@ -5641,6 +6005,8 @@ When the diagnostics below show an error, explain the likely cause first, then t
       _sedgHelpHistory = [];
       document.getElementById("sedgHelpMessages").innerHTML = "";
       addSedgHelpMessage("assistant", "New chat started. What can I help with?");
+      _sedgHelpAnnounced = "";
+      renderSedgHelpAccount();
     }
 
     async function sendSedgHelp() {
@@ -5676,6 +6042,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
     // "Raise an issue": close the chat and take the user to the page's Comments section
     function goToSedgComments() {
       closeSedgHelp();
+      if (typeof showCommunityTab === "function") showCommunityTab("issue");
       const section = document.getElementById("commentsSection");
       if (!section) return;
       section.scrollIntoView({ behavior: "smooth", block: "start" });
