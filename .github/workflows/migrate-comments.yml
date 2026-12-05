@@ -1,0 +1,38 @@
+name: Migrate old comments to Discussions
+
+# One-time copy of SEDG's old site comments into GitHub Discussions. Start it from the Actions tab.
+# Leave "Dry run" ticked first to see what would be posted; run again with it unticked to post.
+# Safe to re-run: comments already copied are skipped.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (only list what would be posted)"
+        type: boolean
+        default: true
+      category:
+        description: "Discussions category to post into"
+        type: string
+        default: "Q&A"
+
+permissions:
+  contents: read
+  discussions: write
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Migrate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python3 scripts/migrate_comments_to_discussions.py --category "${{ inputs.category }}"
+          else
+            python3 scripts/migrate_comments_to_discussions.py --apply --category "${{ inputs.category }}"
+          fi

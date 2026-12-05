@@ -434,6 +434,10 @@
     .research-pager button:disabled { opacity: 0.45; cursor: default; }
     /* display rules above must not override the hidden attribute */
     #commentsSection [hidden] { display: none !important; }
+    .community-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: #475569; margin: 0 0 10px; font-weight: normal; }
+    .community-check input { width: auto; margin: 2px 0 0; }
+    #issueStatus { margin-top: 10px; }
+    .topic-thread .giscus { min-height: 120px; }
     #conversationNotice { margin: 0 0 10px; }
     .community-actions .comment-post-btn:disabled { background: #94a3b8; cursor: not-allowed; transition: none; }
 
@@ -996,41 +1000,35 @@ Important rules:
       </div>
 
       <div id="panelIssue" role="tabpanel" aria-labelledby="tabIssue">
-        <div class="comment-input-row">
-          <div class="comment-input-avatar-sm">?</div>
-          <div class="comment-input-wrap">
-            <textarea class="comment-input-pill" id="commentText" placeholder="Describe an issue or share feedback..."
-              rows="1" onfocus="expandMainInput()" oninput="autoResizeTA(this)"></textarea>
-            <div class="comment-input-expanded" id="commentInputExpanded" style="display:none;">
-              <input type="text" class="comment-name-pill" id="commentName" placeholder="Your name (leave blank for Anonymous)">
-              <div class="comment-input-actions">
-                <button class="comment-cancel-btn" type="button" onclick="collapseMainInput()">Cancel</button>
-                <button class="comment-post-btn" type="button" onclick="submitComment()">Post</button>
-              </div>
-              <div id="commentStatus" class="note" style="margin-top:4px;"></div>
-            </div>
+        <p class="community-intro">Found a problem or have a suggestion? Describe it below. It's sent to the SEDG administrator as a
+          GitHub issue, and we'll look into it shortly.</p>
+        <div class="community-form" id="issueForm">
+          <input type="text" id="issueTitle" maxlength="120" placeholder="Short title (e.g. Generation fails with images on Gemini)" aria-label="Issue title">
+          <textarea id="issueDescription" rows="5" maxlength="4000" placeholder="What happened? What did you expect? Steps to reproduce, if you can." aria-label="Issue description"></textarea>
+          <label class="community-check"><input type="checkbox" id="issueIncludeDetails" checked>
+            Add technical details (SEDG version, browser, selected model, error on screen). Never your API key or study content.</label>
+          <div class="comment-input-actions">
+            <button class="comment-post-btn" type="button" onclick="submitIssue()">Continue on GitHub to submit</button>
           </div>
+          <div id="issueStatus" class="note" hidden></div>
         </div>
-
-        <div class="comment-sort-row">
-          <button id="commentSortBtn" class="comment-sort-toggle" onclick="toggleCommentSort()" title="Toggle sort order">&#8595; Latest</button>
-        </div>
-
-        <div id="commentList" class="comment-list-scroll"></div>
+        <p class="community-footnote">Submitting needs a free GitHub account. Your issue is public on GitHub so others with the
+          same problem can follow the fix.</p>
       </div>
 
       <div id="panelConversation" role="tabpanel" aria-labelledby="tabConversation" hidden>
-        <p class="community-intro">Discuss synthetic data with other SEDG users. Open a topic to read and reply, or start your own.</p>
+        <p class="community-intro">Discuss synthetic data with other researchers. Anyone can read; to post, reply or react, sign in
+          with GitHub inside a topic. Conversations are stored in SEDG's
+          <a href="https://github.com/siva-insights/synthstudy.github.io/discussions" target="_blank" rel="noopener">GitHub Discussions</a>.</p>
         <div id="conversationNotice" class="note" hidden></div>
         <div class="community-actions">
           <button type="button" class="comment-post-btn" id="newTopicBtn" onclick="toggleNewTopicForm(true)">+ Start a topic</button>
         </div>
         <div id="newTopicForm" class="community-form" hidden>
-          <input type="text" id="newTopicTitle" maxlength="150" placeholder="Topic title (e.g. How many respondents per condition?)" aria-label="Topic title">
-          <input type="text" id="newTopicName" maxlength="60" placeholder="Your name (leave blank for Anonymous)" aria-label="Your name">
+          <input type="text" id="newTopicTitle" maxlength="120" placeholder="Topic title (e.g. How many respondents per condition?)" aria-label="Topic title">
           <div class="comment-input-actions">
             <button class="comment-cancel-btn" type="button" onclick="toggleNewTopicForm(false)">Cancel</button>
-            <button class="comment-post-btn" type="button" onclick="submitNewTopic()">Post topic</button>
+            <button class="comment-post-btn" type="button" onclick="startNewTopic()">Open topic</button>
           </div>
         </div>
         <div id="topicList" class="topic-list"></div>
@@ -1044,7 +1042,7 @@ Important rules:
           <span id="researchPageInfo"></span>
           <button type="button" id="researchNext" onclick="changeResearchPage(1)">Next &rsaquo;</button>
         </div>
-        <p class="community-footnote">Missing a paper that uses SEDG? <a href="#commentsSection" onclick="event.preventDefault(); showCommunityTab('issue'); document.getElementById('commentText')?.focus();">Let us know under Raise an issue</a>.</p>
+        <p class="community-footnote">Missing a paper that uses SEDG? <a href="#commentsSection" onclick="event.preventDefault(); showCommunityTab('issue'); document.getElementById('issueTitle')?.focus();">Let us know under Raise an issue</a>.</p>
       </div>
     </div>
   </div>
@@ -5327,10 +5325,20 @@ Important rules:
   <!-- Community tabs logic (own script, so a problem here can't stop the rest of SEDG from loading) -->
   <script id="sedg-community">
     // ── Community tabs ───────────────────────────────────────────────────────
-    // "Join the conversation" uses its own Supabase tables (discussion_topics, discussion_posts — see
-    // supabase/discussion_tables.sql), separate from the comments table, so it can't affect "Raise an issue".
-    // "Research using SEDG" is filled automatically from OpenAlex: papers citing the SEDG paper or mentioning the site.
+    // Raise an issue  → opens a pre-filled GitHub issue (the user submits it with their GitHub account).
+    // Join the conversation → GitHub Discussions shown inside SEDG with giscus (read freely, post with GitHub sign-in).
+    //   Topic list = starter topics + every discussion in the category, exported by
+    //   .github/workflows/sync-discussion-topics.yml to the community-data branch.
+    // Research using SEDG → papers citing the SEDG paper or mentioning the site, live from OpenAlex.
 
+    const SEDG_GITHUB_REPO = "siva-insights/synthstudy.github.io";
+    const GISCUS = {
+      repo: SEDG_GITHUB_REPO,
+      repoId: "R_kgDOS_3dkQ",
+      category: "Join the conversation",
+      categoryId: ""   // filled in once Discussions + the giscus app are set up on GitHub
+    };
+    const DISCUSSION_TOPICS_URL = `https://raw.githubusercontent.com/${SEDG_GITHUB_REPO}/community-data/topics.json`;
     const COMMUNITY_TABS = { issue: ["tabIssue", "panelIssue"], conversation: ["tabConversation", "panelConversation"], research: ["tabResearch", "panelResearch"] };
     const SEED_TOPICS = [
       "Can You Tell Synthetic Responses from Human Responses?",
@@ -5339,8 +5347,6 @@ Important rules:
       "Can Synthetic Data Replicate Findings from Human Studies?"
     ];
     let _conversationLoaded = false;
-    let _conversationReady = true;   // false until the discussion tables exist in Supabase
-    let _openTopicId = null;
 
     function showCommunityTab(name) {
       for (const [key, [tabId, panelId]] of Object.entries(COMMUNITY_TABS)) {
@@ -5365,14 +5371,48 @@ Important rules:
       document.getElementById(COMMUNITY_TABS[next][0])?.focus();
     });
 
-    function formatCommunityDate(iso) {
-      const d = new Date(iso);
-      return isNaN(d) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    // ---- Raise an issue (GitHub Issues) ----
+    function issueTechnicalDetails() {
+      const lines = [`- SEDG version: ${typeof SEDG_VERSION !== "undefined" ? SEDG_VERSION : "?"}`, `- Page: ${location.host || "local file"}`, `- Browser: ${navigator.userAgent}`];
+      const type = document.querySelector('input[name="llmProviderType"]:checked')?.value || "not selected";
+      const model = typeof getSelectedModelName === "function" ? (getSelectedModelName() || "not selected") : "?";
+      lines.push(`- LLM: ${type}${type === "cloud" ? ` / ${document.getElementById("cloudModelProvider")?.value || "no provider"}` : ""} / ${model}`);
+      const box = document.querySelector("#previewArea .preview-box");
+      const title = box?.querySelector(".preview-title")?.innerText || "";
+      if (/fail|error|stopped|could not/i.test(title)) {
+        const text = [...box.querySelectorAll("p")].map(p => p.innerText.trim()).filter(Boolean).join(" ").slice(0, 800);
+        lines.push(`- Error on screen: ${title} — ${text}`);
+      }
+      const details = lines.join("\n");
+      return typeof maskSecrets === "function" ? maskSecrets(details) : details;
     }
 
-    // ---- Join the conversation ----
-    function isMissingTableError(error) {
-      return !!error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|could not find the table/i.test(error.message || ""));
+    function submitIssue() {
+      const title = document.getElementById("issueTitle").value.trim();
+      const description = document.getElementById("issueDescription").value.trim();
+      const status = document.getElementById("issueStatus");
+      status.hidden = false;
+      if (title.length < 5) { status.textContent = "Please add a short title (at least 5 characters)."; document.getElementById("issueTitle").focus(); return; }
+      if (description.length < 10) { status.textContent = "Please describe the issue (a sentence or two is enough)."; document.getElementById("issueDescription").focus(); return; }
+      let body = `**What happened**\n${description.slice(0, 4000)}\n`;
+      if (document.getElementById("issueIncludeDetails").checked) body += `\n---\n**Technical details** (added by SEDG)\n${issueTechnicalDetails()}\n`;
+      body += `\n_Submitted from SEDG's "Raise an issue" tab._`;
+      const url = `https://github.com/${SEDG_GITHUB_REPO}/issues/new?` + new URLSearchParams({ title: `[SEDG] ${title}`, body, labels: "user report" });
+      window.open(url, "_blank", "noopener");
+      status.innerHTML = `<strong>Almost done:</strong> GitHub opened in a new tab with your issue filled in. Click <strong>Create</strong>
+        there. Once posted, your issue is sent to the administrator, who will look into it shortly.
+        <br><a href="${url.replace(/"/g, "&quot;")}" target="_blank" rel="noopener">Didn't open? Continue on GitHub</a>`;
+    }
+
+    // ---- Join the conversation (GitHub Discussions via giscus) ----
+    function giscusReady() { return !!(GISCUS.repoId && GISCUS.categoryId); }
+
+    async function fetchSyncedTopics() {
+      try {
+        const response = await fetch(DISCUSSION_TOPICS_URL, { cache: "no-store" });
+        if (!response.ok) return [];
+        return (await response.json()).topics || [];
+      } catch (_) { return []; }
     }
 
     async function loadTopics() {
@@ -5380,96 +5420,76 @@ Important rules:
       const notice = document.getElementById("conversationNotice");
       if (!list) return;
       list.innerHTML = `<div class="topic-empty">Loading topics…</div>`;
-      try {
-        const { data: topics, error } = await supabaseClient.from("discussion_topics").select("id, title, name, created_at").order("created_at", { ascending: true }).order("id", { ascending: true });
-        if (error) throw error;
-        const { data: posts, error: postError } = await supabaseClient.from("discussion_posts").select("topic_id");
-        if (postError) throw postError;
-        const counts = {};
-        for (const p of posts || []) counts[p.topic_id] = (counts[p.topic_id] || 0) + 1;
-        _conversationReady = true;
-        _conversationLoaded = true;
-        if (notice) notice.hidden = true;
-        renderTopics(topics || [], counts);
-      } catch (error) {
-        // Tables not created yet (or Supabase unreachable): show the starter topics read-only
-        _conversationReady = false;
-        if (notice) {
-          notice.hidden = false;
-          notice.textContent = isMissingTableError(error)
-            ? "Discussions are being set up. You can read the starter topics now; posting opens soon."
-            : "Couldn't load the discussion right now. Please try again later.";
-        }
-        renderTopics(SEED_TOPICS.map((title, i) => ({ id: `seed-${i}`, title, name: "SEDG team", created_at: null })), {});
+      const synced = await fetchSyncedTopics();
+      // Starter topics first (in order), then other topics, newest first
+      const byTitle = new Map(synced.map(t => [t.title, t]));
+      const topics = SEED_TOPICS.map(title => byTitle.get(title) || { title, comments: 0 });
+      const others = synced.filter(t => !SEED_TOPICS.includes(t.title)).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      renderTopics([...topics, ...others]);
+      _conversationLoaded = true;
+      if (notice) {
+        notice.hidden = giscusReady();
+        notice.textContent = "Discussions are being set up. You can see the starter topics now; reading and posting open soon.";
       }
       const newTopicBtn = document.getElementById("newTopicBtn");
-      if (newTopicBtn) newTopicBtn.disabled = !_conversationReady;
+      if (newTopicBtn) newTopicBtn.disabled = !giscusReady();
+      openTopicFromHash();
     }
 
-    function renderTopics(topics, counts) {
-      const list = document.getElementById("topicList");
-      if (!topics.length) { list.innerHTML = `<div class="topic-empty">No topics yet. Start the first one!</div>`; return; }
-      list.innerHTML = topics.map(t => {
-        const n = counts[t.id] || 0;
-        const by = t.name ? `started by ${escapeHTML(t.name)}` : "started by Anonymous";
-        return `<div class="topic-card" data-topic-id="${escapeHTML(String(t.id))}">
-          <button type="button" aria-expanded="false" onclick="toggleTopic(this.parentElement)">
-            <span class="topic-title">${escapeHTML(t.title)}</span>
-            <span class="topic-meta">${n} ${n === 1 ? "reply" : "replies"} · ${by}</span>
-          </button>
-          <div class="topic-thread" hidden></div>
-        </div>`;
-      }).join("");
+    function topicCardHtml(t) {
+      const n = Number(t.comments) || 0;
+      const meta = t.author ? `${n} ${n === 1 ? "comment" : "comments"} · started by ${escapeHTML(t.author)}` : `${n} ${n === 1 ? "comment" : "comments"}`;
+      return `<div class="topic-card" data-topic-title="${escapeHTML(t.title)}">
+        <button type="button" aria-expanded="false" onclick="toggleTopic(this.parentElement)">
+          <span class="topic-title">${escapeHTML(t.title)}</span>
+          <span class="topic-meta">${meta}</span>
+        </button>
+        <div class="topic-thread" hidden></div>
+      </div>`;
     }
 
-    async function toggleTopic(card) {
-      const button = card.querySelector(":scope > button");
-      const thread = card.querySelector(".topic-thread");
-      const opening = thread.hidden;
-      // one topic open at a time keeps the page tidy
-      document.querySelectorAll(".topic-card .topic-thread").forEach(t => { t.hidden = true; t.previousElementSibling?.setAttribute("aria-expanded", "false"); });
-      if (!opening) { _openTopicId = null; return; }
-      thread.hidden = false;
-      button.setAttribute("aria-expanded", "true");
-      _openTopicId = card.dataset.topicId;
-      await loadPosts(card);
+    function renderTopics(topics) {
+      document.getElementById("topicList").innerHTML = topics.map(topicCardHtml).join("");
     }
 
-    async function loadPosts(card) {
-      const thread = card.querySelector(".topic-thread");
-      const topicId = card.dataset.topicId;
-      if (!_conversationReady || topicId.startsWith("seed-")) {
-        thread.innerHTML = `<div class="topic-empty">Replies open once discussions are set up.</div>`;
+    // giscus: one discussion per topic, matched exactly by its title (strict mode); the discussion is
+    // created on GitHub with the first comment, so new topics need no setup
+    function mountGiscus(container, title) {
+      container.innerHTML = "";
+      if (!giscusReady()) {
+        container.innerHTML = `<div class="topic-empty">Reading and posting open once discussions are set up.</div>`;
         return;
       }
-      thread.innerHTML = `<div class="topic-empty">Loading replies…</div>`;
-      const { data: posts, error } = await supabaseClient.from("discussion_posts").select("id, name, comment, created_at").eq("topic_id", topicId).order("created_at", { ascending: true });
-      if (error) { thread.innerHTML = `<div class="topic-empty">Couldn't load replies. Please try again.</div>`; return; }
-      const postsHtml = (posts || []).length
-        ? posts.map(p => `<div class="topic-post"><div class="topic-post-meta"><strong>${escapeHTML(p.name || "Anonymous")}</strong> · ${formatCommunityDate(p.created_at)}</div>${escapeHTML(p.comment)}</div>`).join("")
-        : `<div class="topic-empty">No replies yet. Be the first to share your view.</div>`;
-      thread.innerHTML = postsHtml + `
-        <div class="community-form" style="margin:10px 0 0;">
-          <textarea rows="2" maxlength="2000" placeholder="Add your reply…" aria-label="Your reply"></textarea>
-          <input type="text" maxlength="60" placeholder="Your name (leave blank for Anonymous)" aria-label="Your name">
-          <div class="comment-input-actions"><button class="comment-post-btn" type="button" onclick="submitPost(this.closest('.topic-card'))">Reply</button></div>
-          <div class="note" style="margin-top:4px;" hidden></div>
-        </div>`;
+      const holder = document.createElement("div");
+      holder.className = "giscus";
+      container.appendChild(holder);
+      const script = document.createElement("script");
+      script.src = "https://giscus.app/client.js";
+      const attrs = {
+        "data-repo": GISCUS.repo, "data-repo-id": GISCUS.repoId, "data-category": GISCUS.category, "data-category-id": GISCUS.categoryId,
+        "data-mapping": "specific", "data-term": title, "data-strict": "1", "data-reactions-enabled": "1", "data-emit-metadata": "0",
+        "data-input-position": "top", "data-theme": "light", "data-lang": "en", "data-loading": "lazy"
+      };
+      for (const [k, v] of Object.entries(attrs)) script.setAttribute(k, v);
+      script.crossOrigin = "anonymous";
+      script.async = true;
+      container.appendChild(script);
     }
 
-    async function submitPost(card) {
-      const form = card.querySelector(".topic-thread .community-form");
-      const text = form.querySelector("textarea").value.trim();
-      const name = form.querySelector("input").value.trim();
-      const status = form.querySelector(".note");
-      if (!text) { status.hidden = false; status.textContent = "Please write a reply first."; return; }
-      const { error } = await supabaseClient.from("discussion_posts").insert([{ topic_id: Number(card.dataset.topicId), name: name || null, comment: text.slice(0, 2000) }]);
-      if (error) { status.hidden = false; status.textContent = "Couldn't post your reply. Please try again."; return; }
-      await loadPosts(card);
-      // keep the reply count in the topic header current
-      const meta = card.querySelector(".topic-meta");
-      const n = card.querySelectorAll(".topic-post").length;
-      if (meta) meta.textContent = meta.textContent.replace(/^\d+ repl(y|ies)/, `${n} ${n === 1 ? "reply" : "replies"}`);
+    function closeAllTopics() {
+      document.querySelectorAll(".topic-card .topic-thread").forEach(t => { t.hidden = true; t.innerHTML = ""; t.previousElementSibling?.setAttribute("aria-expanded", "false"); });
+    }
+
+    function toggleTopic(card) {
+      const thread = card.querySelector(".topic-thread");
+      const opening = thread.hidden;
+      closeAllTopics();   // one discussion open at a time
+      if (!opening) { history.replaceState(null, "", location.pathname + location.search + "#conversation"); return; }
+      thread.hidden = false;
+      card.querySelector(":scope > button").setAttribute("aria-expanded", "true");
+      // Keep the open topic in the address so GitHub sign-in brings the reader back to it
+      history.replaceState(null, "", location.pathname + location.search + "#topic=" + encodeURIComponent(card.dataset.topicTitle));
+      mountGiscus(thread, card.dataset.topicTitle);
     }
 
     function toggleNewTopicForm(open) {
@@ -5479,17 +5499,51 @@ Important rules:
       if (open) document.getElementById("newTopicTitle")?.focus();
     }
 
-    async function submitNewTopic() {
+    function startNewTopic() {
       const titleEl = document.getElementById("newTopicTitle");
-      const title = titleEl.value.trim();
-      const name = document.getElementById("newTopicName").value.trim();
+      const title = titleEl.value.trim().replace(/\s+/g, " ");
       const notice = document.getElementById("conversationNotice");
-      if (title.length < 3) { notice.hidden = false; notice.textContent = "Please give your topic a title (at least 3 characters)."; titleEl.focus(); return; }
-      const { error } = await supabaseClient.from("discussion_topics").insert([{ title: title.slice(0, 150), name: name || null }]);
-      if (error) { notice.hidden = false; notice.textContent = "Couldn't create the topic. Please try again."; return; }
-      titleEl.value = ""; document.getElementById("newTopicName").value = "";
+      if (title.length < 5) { notice.hidden = false; notice.textContent = "Please give your topic a title (at least 5 characters)."; titleEl.focus(); return; }
+      const existing = [...document.querySelectorAll(".topic-card")].find(c => c.dataset.topicTitle.toLowerCase() === title.toLowerCase());
+      let card = existing;
+      if (!card) {
+        document.getElementById("topicList").insertAdjacentHTML("afterbegin", topicCardHtml({ title, comments: 0 }));
+        card = document.querySelector(".topic-card");
+      }
+      titleEl.value = "";
       toggleNewTopicForm(false);
-      await loadTopics();
+      notice.hidden = false;
+      notice.textContent = existing
+        ? "That topic already exists, so we opened it for you."
+        : "Post the first comment to create your topic on GitHub. It appears in the list for everyone within about an hour.";
+      toggleTopic(card);
+      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    // Open #conversation / #topic=<title> links (also used when returning from GitHub sign-in)
+    function openTopicFromHash() {
+      const hash = decodeURIComponent(location.hash || "");
+      if (!hash.startsWith("#topic=")) return;
+      const title = hash.slice("#topic=".length);
+      let card = [...document.querySelectorAll(".topic-card")].find(c => c.dataset.topicTitle === title);
+      if (!card && title.length >= 5) {
+        document.getElementById("topicList").insertAdjacentHTML("afterbegin", topicCardHtml({ title, comments: 0 }));
+        card = document.querySelector(".topic-card");
+      }
+      if (card && card.querySelector(".topic-thread").hidden) toggleTopic(card);
+    }
+
+    window.addEventListener("load", () => {
+      const hash = location.hash || "";
+      if (hash === "#conversation" || hash.startsWith("#topic=")) {
+        showCommunityTab("conversation");
+        document.getElementById("commentsSection")?.scrollIntoView({ block: "start" });
+      }
+    });
+
+    function formatCommunityDate(iso) {
+      const d = new Date(iso);
+      return isNaN(d) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
     }
 
     // ---- Research using SEDG (OpenAlex) ----
@@ -5577,8 +5631,8 @@ Important rules:
     const SEDG_HELP_GUIDE = `You are the help assistant inside SEDG (Synthetic Experimental Data Generator), a web app that
 generates synthetic survey responses from LLMs for behavioral experiments. Help the user fix errors and use the app.
 Answer briefly, in plain language, with numbered steps when there is something to do. Only describe features listed
-here; if you are not sure, say so and suggest "Raise an issue" (link at the bottom of this chat; it opens the
-page's Comments section, where the SEDG team reads reports).
+here; if you are not sure, say so and suggest "Raise an issue" (link at the bottom of this chat; it opens a short
+form that sends the report to the SEDG team as a GitHub issue).
 
 APP LAYOUT (top to bottom)
 1. Select LLM Provider: "Open LLM (Local Machine)" or "Proprietary LLM using Cloud".
@@ -6050,7 +6104,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
         // Finish the move if the smooth scroll was interrupted or isn't supported
         const top = section.getBoundingClientRect().top;
         if (top > window.innerHeight * 0.5 || top < -section.offsetHeight) section.scrollIntoView({ block: "start" });
-        document.getElementById("commentText")?.focus({ preventScroll: true });
+        document.getElementById("issueTitle")?.focus({ preventScroll: true });
       }, 700);
     }
 
