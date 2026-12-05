@@ -23,7 +23,13 @@
     textarea { min-height: 90px; resize: vertical; }
     .input-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
     .input-table td { padding: 10px; vertical-align: middle; }
-    .input-table td:first-child { width: 40%; font-weight: bold; }
+    .input-table td:first-child { width: 1%; white-space: nowrap; padding-right: 24px; font-weight: bold; }
+    .input-table .tooltip-text { white-space: normal; }
+    @media (max-width: 640px) {
+      .input-table, .input-table tbody, .input-table tr, .input-table td { display: block; width: 100%; box-sizing: border-box; }
+      .input-table td { padding: 4px 0; }
+      .input-table td:first-child { width: auto; white-space: normal; padding: 12px 0 2px; }
+    }
     .section { margin-top: 25px; padding: 20px; background: #eef4ff; border-left: 5px solid #2563eb; border-radius: 8px; }
     .condition-card, .question-card { margin-top: 16px; padding: 15px; background: white; border: 1px solid #dbeafe; border-radius: 8px; }
     .note { margin-top: 8px; font-size: 14px; color: #475569; background: #f8fafc; padding: 10px; border-radius: 8px; }
@@ -148,6 +154,8 @@
     .cost-note { font-size: 13px; color: #475569; margin-top: 6px; line-height: 1.45; }
     .cost-note.caching { color: #065f46; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 6px; padding: 6px 8px; }
     .cost-reset { margin-top: 8px; padding: 4px 10px; font-size: 13px; }
+    .cost-explain { vertical-align: middle; }
+    .cost-explain .tooltip-text { width: min(460px, 80vw); font-weight: normal; }
 
     .progress-container {
       margin-top: 15px;
@@ -435,7 +443,15 @@
     .scale-hint { font-size: 12px; color: #64748b; margin-top: 6px; }
 
     /* Community tabs: Raise an issue · Join the conversation · Research using SEDG */
-    .community-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 2px solid #c7d7fe; margin-bottom: 14px; }
+    .community-header { display: flex; align-items: flex-end; gap: 8px; border-bottom: 2px solid #c7d7fe; }
+    .community-header.open { margin-bottom: 14px; }
+    .community-tabs { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; min-width: 0; }
+    .community-minimize { margin: 0 0 4px; width: auto; flex: none; padding: 4px 10px; font-size: 13px; font-weight: 600;
+      background: transparent; color: #475569; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; }
+    .community-minimize:hover { background: #f1f5f9; color: #1e3a8a; }
+    .community-minimize[hidden] { display: none; }
+    .community-hint { margin: 8px 0 0; color: #64748b; font-size: 13px; }
+    .community-hint[hidden] { display: none; }
     .community-tabs button { margin: 0; width: auto; background: transparent; color: #1e3a8a; border: none; border-bottom: 3px solid transparent; border-radius: 0; padding: 8px 14px; font-size: 16px; font-weight: 600; cursor: pointer; margin-bottom: -2px; }
     .community-tabs button[aria-selected="true"] { border-bottom-color: #2563eb; color: #1d4ed8; }
     .community-tabs button:hover { background: rgba(37,99,235,0.06); }
@@ -862,7 +878,7 @@
           <td><label for="personaSelection">Select Persona Source:
             <span class="tooltip">?
               <span class="tooltip-text">
-                <strong>Predefined persona:</strong> Uses a published persona dataset you choose: Toubia et al. (2,058 human
+                <strong>Predefined persona:</strong> Uses a published persona dataset you choose: Twin-2K-500 (2,058 human
                 personas), NVIDIA Nemotron-Personas-USA (1,000,000) or PersonaHub (200,000).<br><br>
                 <strong>Input persona:</strong> Uses personas provided by the user.<br><br>
                 <strong>No persona:</strong> The model answers the survey directly without mimicking a persona.
@@ -882,7 +898,7 @@
           <td><label for="predefinedPersonaDataset">Select Persona Dataset:
             <span class="tooltip">?
               <span class="tooltip-text">
-                <strong>Toubia et al. (Twin-2K-500):</strong> 2,058 real survey participants' persona summaries (CC BY 4.0).<br><br>
+                <strong>Twin-2K-500:</strong> 2,058 real survey participants' persona summaries, published by Toubia et al. (CC BY 4.0).<br><br>
                 <strong>Nemotron-Personas-USA (NVIDIA):</strong> 1,000,000 synthetic U.S. personas matched to census statistics
                 (CC BY 4.0). SEDG uses adults (18+) only.<br><br>
                 <strong>PersonaHub (Tencent):</strong> 200,000 short, diverse personas. Licensed CC BY-NC-SA 4.0: non-commercial use only.<br><br>
@@ -892,7 +908,7 @@
           </label></td>
           <td>
             <select id="predefinedPersonaDataset" name="predefinedPersonaDataset" onchange="updatePredefinedDatasetNote(); updateInputEstimate();">
-              <option value="toubia">Toubia et al. (2,058 personas)</option>
+              <option value="toubia">Twin-2K-500 (2,058 personas)</option>
               <option value="nemotron">Nemotron-Personas-USA (adults 18+, from 1,000,000 personas)</option>
               <option value="personahub">PersonaHub (200,000 personas)</option>
             </select>
@@ -1084,13 +1100,18 @@ Important rules:
     <!-- Download / Comments section -->
     <!-- Community: Raise an issue (comments) · Join the conversation · Research using SEDG -->
     <div class="section" id="commentsSection">
+      <!-- Minimised until a tab is clicked; the Minimise button closes it again -->
+      <div class="community-header" id="communityHeader">
       <div class="community-tabs" role="tablist" aria-label="Community">
-        <button type="button" role="tab" id="tabIssue" aria-controls="panelIssue" aria-selected="true" onclick="showCommunityTab('issue')">Raise an issue</button>
-        <button type="button" role="tab" id="tabConversation" aria-controls="panelConversation" aria-selected="false" tabindex="-1" onclick="showCommunityTab('conversation')">Join the conversation</button>
-        <button type="button" role="tab" id="tabResearch" aria-controls="panelResearch" aria-selected="false" tabindex="-1" onclick="showCommunityTab('research')">Research using SEDG</button>
+        <button type="button" role="tab" id="tabIssue" aria-controls="panelIssue" aria-selected="false" aria-expanded="false" onclick="showCommunityTab('issue')">Raise an issue</button>
+        <button type="button" role="tab" id="tabConversation" aria-controls="panelConversation" aria-selected="false" aria-expanded="false" tabindex="-1" onclick="showCommunityTab('conversation')">Join the conversation</button>
+        <button type="button" role="tab" id="tabResearch" aria-controls="panelResearch" aria-selected="false" aria-expanded="false" tabindex="-1" onclick="showCommunityTab('research')">Research using SEDG</button>
       </div>
+        <button type="button" class="community-minimize" id="communityMinimize" onclick="minimizeCommunity()" title="Minimise this section" aria-label="Minimise this section" hidden><span aria-hidden="true">−</span> Minimise</button>
+      </div>
+      <p class="community-hint" id="communityHint">Click a tab to report an issue, join the conversation, or see research that uses SEDG.</p>
 
-      <div id="panelIssue" role="tabpanel" aria-labelledby="tabIssue">
+      <div id="panelIssue" role="tabpanel" aria-labelledby="tabIssue" hidden>
         <p class="community-intro">Found a problem or have a suggestion? Describe it below. It's sent to the SEDG administrator as a
           GitHub issue, and we'll look into it shortly.</p>
         <div class="community-form" id="issueForm">
@@ -2269,22 +2290,78 @@ Important rules:
         const pricing = catalog?.get(model)?.pricing;
         const perMillion = (v) => (v === undefined || v === null || v === "" ? null : Math.round(parseFloat(v) * 1e6 * 10000) / 10000);
         if (pricing && perMillion(pricing.prompt) !== null) {
-          return { in: perMillion(pricing.prompt), out: perMillion(pricing.completion), audio: perMillion(pricing.audio),
+          return { in: perMillion(pricing.prompt), out: perMillion(pricing.completion), audio: perMillion(pricing.audio), kind: "exact",
                    source: `OpenRouter's live price list for ${model}`, url: `https://openrouter.ai/${model}` };
         }
         const stored = OPENROUTER_MODEL_INFO[model];
         if (stored) {
-          return { in: stored.in, out: stored.out, audio: null,
+          return { in: stored.in, out: stored.out, audio: null, kind: "exact",
                    source: "SEDG's stored copy of the OpenRouter price list (refreshed every 3 months; the live list could not be loaded)",
                    url: `https://openrouter.ai/${model}` };
         }
-        return null;
+        return findFallbackRates(provider, model, catalog);
       }
       const stored = CLOUD_MODEL_PRICE_PER_1M[model];
-      if (!stored) return null;
+      if (!stored) return findFallbackRates(provider, model, await loadOpenRouterCatalog().catch(() => null));
       const page = PROVIDER_PRICING_PAGES[provider];
-      return { in: stored.in, out: stored.out, audio: stored.audio ?? null,
+      return { in: stored.in, out: stored.out, audio: stored.audio ?? null, kind: "exact",
                source: `SEDG's stored list price for ${model} (standard tier); check the ${page?.name || "provider's pricing page"} for current rates`,
+               url: page?.url || "" };
+    }
+
+    // "anthropic/claude-haiku-5.5" and "claude-haiku-5-5" → "claudehaiku55"
+    function normalizeModelId(id) {
+      return String(id || "").toLowerCase().replace(/:free$/, "").replace(/^[^/]+\//, "").replace(/[^a-z0-9]/g, "");
+    }
+
+    const MODEL_FAMILIES = ["claude", "gpt", "gemini", "gemma", "llama", "qwen", "mistral", "pixtral", "deepseek", "grok", "kimi", "glm", "command", "phi", "nemotron"];
+    const MODEL_TIERS = ["opus", "sonnet", "haiku", "fable", "flash-lite", "flash", "pro", "mini", "nano", "lite", "max", "sol", "terra", "astra", "neon", "argon", "carbon", "hydrogen"];
+
+    // Used when no price is listed for the model. First the same model under another name (e.g. its OpenRouter
+    // listing); otherwise the highest rates among similar known models (same family and tier, then same family,
+    // then all) — deliberately on the high side.
+    function findFallbackRates(provider, model, catalog) {
+      const page = PROVIDER_PRICING_PAGES[provider];
+      const known = [];
+      for (const [id, p] of Object.entries(CLOUD_MODEL_PRICE_PER_1M)) known.push({ id, in: p.in, out: p.out, audio: p.audio ?? null });
+      for (const [id, p] of Object.entries(OPENROUTER_MODEL_INFO)) known.push({ id, in: p.in, out: p.out, audio: null });
+      if (catalog) {
+        for (const [id, m] of catalog) {
+          const inRate = parseFloat(m.pricing?.prompt) * 1e6, outRate = parseFloat(m.pricing?.completion) * 1e6;
+          if (Number.isFinite(inRate) && Number.isFinite(outRate)) {
+            known.push({ id, in: Math.round(inRate * 10000) / 10000, out: Math.round(outRate * 10000) / 10000,
+                         audio: m.pricing?.audio ? Math.round(parseFloat(m.pricing.audio) * 1e6 * 10000) / 10000 : null });
+          }
+        }
+      }
+      const priced = known.filter(k => k.in > 0 && k.out > 0 && !k.id.includes(":") && !k.id.startsWith("~"));   // skip :free/:batch variants and aliases
+
+      const target = normalizeModelId(model);
+      const same = priced.find(k => normalizeModelId(k.id) === target);
+      if (same) {
+        return { in: same.in, out: same.out, audio: same.audio, kind: "matched",
+                 source: `No price is stored for ${model}, so SEDG uses the listed price of the same model, ${same.id}`
+                   + `${same.id.includes("/") ? " on OpenRouter" : ""}. Check the ${page?.name || "provider's pricing page"} for the exact rate`,
+                 url: same.id.includes("/") ? `https://openrouter.ai/${same.id}` : (page?.url || "") };
+      }
+
+      // Whole-word matching, so "gemini" doesn't count as the "mini" tier
+      const words = (id) => `-${String(id).toLowerCase().replace(/^[^/]+\//, "").split(/[^a-z0-9]+/).filter(Boolean).join("-")}-`;
+      const hasFamily = (id, f) => words(id).split("-").some(w => w.startsWith(f));
+      const hasTier = (id, t) => words(id).includes(`-${t}-`);
+      const family = MODEL_FAMILIES.find(f => hasFamily(model, f)) || "";
+      const tier = MODEL_TIERS.find(t => hasTier(model, t)) || "";
+      const sameFamily = family ? priced.filter(k => hasFamily(k.id, family)) : [];
+      const sameTier = tier ? sameFamily.filter(k => hasTier(k.id, tier)) : [];
+      const pool = sameTier.length ? sameTier : sameFamily.length ? sameFamily : priced;
+      const scope = sameTier.length ? `${family} ${tier} models` : sameFamily.length ? `${family} models` : "all models SEDG knows";
+      const top = [...pool].sort((a, b) => (b.in + b.out) - (a.in + a.out));
+      const maxOf = (key) => Math.max(...pool.map(k => k[key] ?? 0));
+      const audioMax = maxOf("audio");
+      return { in: maxOf("in"), out: maxOf("out"), audio: audioMax > 0 ? Math.max(audioMax, maxOf("in")) : null, kind: "fallback",
+               scope, examples: top.slice(0, 3).map(k => k.id),
+               source: `No published price was found for ${model}. Conservative fallback: the highest rates among ${scope} `
+                 + `(e.g. ${top.slice(0, 3).map(k => k.id).join(", ")}). Enter the real rates from the ${page?.name || "provider's pricing page"} if you know them`,
                url: page?.url || "" };
     }
 
@@ -2299,15 +2376,16 @@ Important rules:
       const unknownLength = new Set();
       for (let c = 1; c <= conditionCount; c++) {
         const text = document.getElementById(`condition${c}Stimuli`)?.value || "";
-        const media = { images: 0, audioSeconds: 0, videoSeconds: 0 };
+        const media = { images: 0, audioSeconds: 0, videoSeconds: 0, items: [] };
         for (const m of text.matchAll(/\{(Image|Audio|Video)(\d+)\}/g)) {
           const kind = m[1].toLowerCase();
           const file = getMediaFile(kind, parseInt(m[2]));
           if (!file) continue;
-          if (kind === "image") { media.images++; continue; }
+          if (kind === "image") { media.images++; media.items.push(`${m[1]} ${m[2]}`); continue; }
           const seconds = await getCachedMediaDuration(kind, file);
-          if (seconds === null) { unknownLength.add(`${m[1]} ${m[2]}`); continue; }
+          if (seconds === null) { unknownLength.add(`${m[1]} ${m[2]}`); media.items.push(`${m[1]} ${m[2]} (length unknown)`); continue; }
           media[kind === "audio" ? "audioSeconds" : "videoSeconds"] += seconds;
+          media.items.push(`${m[1]} ${m[2]} (${seconds.toFixed(1)} s)`);
         }
         result.push(media);
       }
@@ -2319,7 +2397,7 @@ Important rules:
       return amount > 0 && amount < 0.01 ? "< $0.01" : `$${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     }
 
-    async function renderCostEstimate({ seq, totalPromptWords, conditionCount, selectedModelName }) {
+    async function renderCostEstimate({ seq, totalPromptWords, conditionCount, selectedModelName, wordBasis }) {
       const panel = document.getElementById("costEstimatePanel");
       if (!panel) return;
       const isCloud = document.querySelector('input[name="llmProviderType"]:checked')?.value === "cloud";
@@ -2380,8 +2458,17 @@ Important rules:
         sourceEl.className = "cost-source";
         sourceEl.innerHTML = "Select a model to fill in its rates, or enter them yourself.";
       } else if (rates) {
-        sourceEl.className = "cost-source";
-        sourceEl.innerHTML = `Source: ${link(rates.url, rates.source)}.${edited ? " <b>You have changed a rate</b>; the estimate uses your values." : ""}`
+        sourceEl.className = rates.kind === "exact" ? "cost-source" : "cost-source missing";
+        const sourceText = rates.kind === "exact"
+          ? `Source: ${link(rates.url, rates.source)}.`
+          : (() => {
+              // Link the pricing page where the sentence names it; otherwise add a link to the model's listing
+              const text = `⚠ ${escapeHTML(rates.source)}.`;
+              const named = page?.name && rates.url === page.url && text.includes(escapeHTML(page.name));
+              return named ? text.replace(escapeHTML(page.name), link(page.url, page.name))
+                : rates.url ? `${text} ${link(rates.url, rates.url.includes("openrouter.ai/") ? "See the OpenRouter listing" : "Pricing page")}.` : text;
+            })();
+        sourceEl.innerHTML = `${sourceText}${edited ? " <b>You have changed a rate</b>; the estimate uses your values." : ""}`
           + (usesAudio && rates.audio === null ? " No separate audio price is listed, so the input rate is used for audio." : "");
       } else {
         sourceEl.className = "cost-source missing";
@@ -2408,7 +2495,37 @@ Important rules:
       let html = `<table class="cost-breakdown"><tbody>`
         + lines.map(([name, how, t, cost]) => `<tr><td><b>${name}</b></td><td>${escapeHTML(how)} = ${fmt(t)} tokens</td><td>${cost === null ? "—" : formatUsd(cost)}</td></tr>`).join("")
         + `</tbody></table>`;
-      html += `<div class="cost-total">Estimated cost: ${costKnown ? formatUsd(total) : "enter the missing rate(s) above"}</div>`;
+      // Step-by-step explanation behind the "?" — built from this study's actual inputs
+      const explain = [];
+      explain.push(`<b>How this estimate was worked out</b>`);
+      explain.push(`<b>1. Text:</b> ${fmt(totalPromptWords)} words across ${fmt(responses)} prompts (${escapeHTML(wordBasis || "the prompts SEDG builds")}) `
+        + `× ${f.word} tokens per word = ${fmt(tokens.text)} tokens.`);
+      const mediaLines = media.perCondition
+        .map((m, i) => m.items.length ? `Condition ${i + 1} (${fmt(samplesPerCondition)} respondents): ${m.items.map(escapeHTML).join(", ")}` : "")
+        .filter(Boolean);
+      if (mediaLines.length) {
+        explain.push(`<b>2. Files sent with each prompt:</b> ${mediaLines.join("; ")}. `
+          + [totals.images ? `${fmt(totals.images)} images × ${fmt(f.image)} = ${fmt(tokens.images)} tokens` : "",
+             usesAudio ? `${fmt(totals.audioSeconds)} s of audio × ${f.audio}/s = ${fmt(tokens.audio)} tokens` : "",
+             totals.videoSeconds ? `${fmt(totals.videoSeconds)} s of video × ${f.video}/s = ${fmt(tokens.video)} tokens` : ""].filter(Boolean).join("; ") + ".");
+      } else {
+        explain.push(`<b>2. Files:</b> no images, audio or video are used in the stimuli.`);
+      }
+      explain.push(`<b>3. Output:</b> ${fmt(responses)} responses × ${fmt(f.output)} tokens = ${fmt(tokens.output)} tokens.`);
+      if (costKnown) {
+        const parts = [`${fmt(tokens.text + tokens.images + tokens.video)} ÷ 1,000,000 × $${rIn}`];
+        if (usesAudio) parts.push(`${fmt(tokens.audio)} ÷ 1,000,000 × $${rAudio}`);
+        parts.push(`${fmt(tokens.output)} ÷ 1,000,000 × $${rOut}`);
+        explain.push(`<b>4. Cost:</b> ${parts.join(" + ")} = ${formatUsd(total)}.`);
+      }
+      explain.push(`<b>Rates:</b> ${edited ? "your own values." : rates ? escapeHTML(rates.source) + "." : "none found; enter them above."}`);
+      explain.push(`<b>Why it's conservative:</b> every input token is priced at the full rate (no caching discount), the token factors are on the high side`
+        + `${rates?.kind === "fallback" && !edited ? ", and the fallback uses the highest rates among similar models" : ""}. Retries for invalid answers are not included.`);
+      const help = `<span class="tooltip cost-explain">?<span class="tooltip-text">${explain.join("<br><br>")}</span></span>`;
+
+      const totalText = responses < 1 ? "enter the number of conditions and samples per condition to see it"
+        : costKnown ? formatUsd(total) : "enter the missing rate(s) above";
+      html += `<div class="cost-total">Estimated cost: ${totalText}${responses >= 1 ? help : ""}</div>`;
       html += `<div class="cost-note">${fmt(inputTokens)} input tokens (${rateLabel("input", rIn)}${usesAudio && rAudio !== rIn ? `; ${rateLabel("audio", rAudio)}` : ""})
         + ${fmt(tokens.output)} output tokens (${rateLabel("output", rOut)}), for ${fmt(responses)} responses.
         Conservative: every input token is priced at the full rate, and retries for invalid answers (up to 5 per respondent) would add to this.</div>`;
@@ -2524,7 +2641,7 @@ Important rules:
       const datasetAvg = PREDEFINED_PERSONA_DATASETS[getSelectedPersonaDatasetKey()]?.avgWords;
       if (datasetAvg) return datasetAvg;
 
-      // Toubia et al.: use actual average from _studyDf (loaded at page start) if available
+      // Twin-2K-500: use actual average from _studyDf (loaded at page start) if available
       const source = (_studyDfKey?.includes("|toubia|") ? _studyDf : null) || _personaPool;
       if (source && source.length > 0) {
         const total = source.reduce((sum, p) => sum + countWords(p.persona || ""), 0);
@@ -2544,8 +2661,10 @@ Important rules:
       const sampleCount = parseInt(document.getElementById("sampleCount")?.value) || 1;
       let totalPromptWords = 0;
       let maxConditionWords = 0;
+      let wordBasis = "";
 
       if (previews && previews.length > 0) {
+        wordBasis = "counted from the prompts built in the preview";
         // Preview has been generated — sum actual prompt_words from each built prompt
         let offset = 0;
         for (const preview of previews) {
@@ -2558,6 +2677,7 @@ Important rules:
           }
         }
       } else if (_studyDf && _studyDf.length > 0) {
+        wordBasis = "counted from prompts built with the loaded personas";
         // Personas loaded — build temp preview objects and use buildPreviewOutputRows
         // which already computes prompt_words per row; just sum them
         for (let c = 1; c <= conditionCount; c++) {
@@ -2578,6 +2698,9 @@ Important rules:
       } else {
         // Fallback: no persona data yet — estimate with placeholder
         const personaAvgWords = await getPersonaAvgWords();
+        wordBasis = includePersona
+          ? `estimated with an average persona of ${personaAvgWords.toLocaleString()} words; click View Preview for exact counts`
+          : "counted from the prompts (no persona)";
         const personaPlaceholder = includePersona ? Array(personaAvgWords).fill("x").join(" ") : "";
         for (let c = 1; c <= conditionCount; c++) {
           const stimuliText = document.getElementById(`condition${c}Stimuli`)?.value || "";
@@ -2616,7 +2739,7 @@ Important rules:
 
       // Cloud models: conservative cost estimate with editable token factors and rates
       try {
-        await renderCostEstimate({ seq, totalPromptWords, conditionCount, selectedModelName });
+        await renderCostEstimate({ seq, totalPromptWords, conditionCount, selectedModelName, wordBasis });
       } catch (err) {
         _log(`[COST] Estimate failed: ${err.message}`);
       }
@@ -2882,9 +3005,17 @@ Important rules:
     function getMediaDuration(kind, file) {
       return new Promise((resolve) => {
         let url = "";
-        const finish = (value) => { if (url) URL.revokeObjectURL(url); url = ""; resolve(value); };
+        let el = null;
+        // Stop the element loading before letting go: a file the browser can't play would otherwise stay held,
+        // and later reads of it (preview, generation) would wait forever
+        const finish = (value) => {
+          if (el) { el.onloadedmetadata = el.onerror = null; el.removeAttribute("src"); try { el.load(); } catch (err) { /* ignore */ } el = null; }
+          if (url) URL.revokeObjectURL(url);
+          url = "";
+          resolve(value);
+        };
         try {
-          const el = document.createElement(kind === "video" ? "video" : "audio");
+          el = document.createElement(kind === "video" ? "video" : "audio");
           el.preload = "metadata";
           el.onloadedmetadata = () => finish(Number.isFinite(el.duration) ? el.duration : null);
           el.onerror = () => finish(null);
@@ -3021,12 +3152,13 @@ Important rules:
 
     // Image helpers: file-to-base64 conversion and {ImageN} placeholder substitution
     function readFileAsBase64(file) {
-      return new Promise((resolve) => {
+      return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = (e) => {
           const dataUrl = e.target.result;
           resolve({ base64: dataUrl.split(",")[1], mimeType: file.type, dataUrl });
         };
+        reader.onerror = () => reject(new Error(`Could not read the file "${file.name}". Please choose it again.`));
         reader.readAsDataURL(file);
       });
     }
@@ -3339,7 +3471,7 @@ Important rules:
         const sampled = await loadSampledPersonas(datasetKey, requestedCount, sequential);
         result = sampled.map(p => ({ pid: p.pid, persona: p.persona, includePersona: true }));
       } else {
-        // Toubia et al.: pool is fetched once; sampling here is in-memory
+        // Twin-2K-500: pool is fetched once; sampling here is in-memory
         const pool = await loadDefaultPersonaPool();
         const sampled = sequential
           ? samplePreviewPersonasSequential(pool, requestedCount)
@@ -3366,7 +3498,7 @@ Important rules:
           const totalRows = data?.size?.splits?.[0]?.num_rows;
 
           if (!totalRows) {
-            throw new Error("Could not determine the size of the default Toubia et al. persona dataset.");
+            throw new Error("Could not determine the size of the Twin-2K-500 persona dataset.");
           }
 
           return totalRows;
@@ -3401,7 +3533,7 @@ Important rules:
           url.searchParams.set("length", String(Math.min(BATCH_SIZE, totalRows - offset)));
           return fetch(url.toString(), { signal: AbortSignal.timeout(20000) })
             .then(r => {
-              if (!r.ok) throw new Error("Could not load default Toubia et al. personas from Hugging Face.");
+              if (!r.ok) throw new Error("Could not load Twin-2K-500 personas from Hugging Face.");
               return r.json();
             })
             .then(data =>
@@ -3415,7 +3547,7 @@ Important rules:
 
         if (_personaPool.length === 0) {
           _personaPool = null;
-          throw new Error("No default Toubia et al. personas were returned from Hugging Face.");
+          throw new Error("No Twin-2K-500 personas were returned from Hugging Face.");
         }
 
         return _personaPool;
@@ -3426,11 +3558,11 @@ Important rules:
     }
 
     // ── Predefined persona datasets ──────────────────────────────────────────
-    // Toubia et al. is small, so it is loaded whole (loadDefaultPersonaPool above). The large datasets are sampled:
+    // Twin-2K-500 is small, so it is loaded whole (loadDefaultPersonaPool above). The large datasets are sampled:
     // only the personas a study needs are fetched, from positions chosen with the study's seed (reproducible).
     const PREDEFINED_PERSONA_DATASETS = {
       toubia: {
-        name: "Toubia et al. (Twin-2K-500)", rows: 2058, license: "CC BY 4.0", avgWords: null,
+        name: "Twin-2K-500", rows: 2058, license: "CC BY 4.0", avgWords: null,
         url: "https://huggingface.co/datasets/LLM-Digital-Twin/Twin-2K-500"
       },
       nemotron: {
@@ -4283,7 +4415,13 @@ Important rules:
 
       if (myCallId !== _showPreviewCallId) return;
 
-      const mediaData = await getSharedMediaData();
+      let mediaData;
+      try {
+        mediaData = await getSharedMediaData();
+      } catch (error) {
+        alert(error.message || "Could not read one of the uploaded files.");
+        return;
+      }
 
       // Build condition assignments matching backend logic (shuffle if random, keep order if sequential)
       const stimuliAssignment = document.getElementById("stimuliAssignment")?.value || "random";
@@ -6233,24 +6371,40 @@ Important rules:
     ];
     let _conversationLoaded = false;
 
+    // name = null minimises the section (no tab open); the first tab stays reachable with the keyboard
     function showCommunityTab(name) {
       for (const [key, [tabId, panelId]] of Object.entries(COMMUNITY_TABS)) {
         const active = key === name;
         const tab = document.getElementById(tabId);
         tab?.setAttribute("aria-selected", String(active));
-        if (tab) tab.tabIndex = active ? 0 : -1;
+        tab?.setAttribute("aria-expanded", String(active));
+        if (tab) tab.tabIndex = active || (!name && key === "issue") ? 0 : -1;
         const panel = document.getElementById(panelId);
         if (panel) panel.hidden = !active;
       }
+      const open = !!name;
+      document.getElementById("communityHeader")?.classList.toggle("open", open);
+      const minimize = document.getElementById("communityMinimize");
+      if (minimize) minimize.hidden = !open;
+      const hint = document.getElementById("communityHint");
+      if (hint) hint.hidden = open;
+      if (!open) return;
       if (name === "conversation" && !_conversationLoaded) loadTopics();
       if (name === "research" && !_researchLoaded) loadResearch();
+    }
+
+    function minimizeCommunity() {
+      const open = Object.keys(COMMUNITY_TABS).find(n => document.getElementById(COMMUNITY_TABS[n][0])?.getAttribute("aria-selected") === "true");
+      showCommunityTab(null);
+      if (open) document.getElementById(COMMUNITY_TABS[open][0])?.focus();
     }
 
     // Arrow keys move between tabs (standard tab-list keyboard behaviour)
     document.querySelector(".community-tabs")?.addEventListener("keydown", (e) => {
       if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
       const names = Object.keys(COMMUNITY_TABS);
-      const current = names.findIndex(n => document.getElementById(COMMUNITY_TABS[n][0])?.getAttribute("aria-selected") === "true");
+      const selected = names.findIndex(n => document.getElementById(COMMUNITY_TABS[n][0])?.getAttribute("aria-selected") === "true");
+      const current = selected >= 0 ? selected : Math.max(0, names.findIndex(n => document.getElementById(COMMUNITY_TABS[n][0]) === document.activeElement));
       const next = names[(current + (e.key === "ArrowRight" ? 1 : names.length - 1)) % names.length];
       showCommunityTab(next);
       document.getElementById(COMMUNITY_TABS[next][0])?.focus();
@@ -6530,7 +6684,7 @@ APP LAYOUT (top to bottom)
    - "Select reasoning effort level" (cloud): only the selected model's levels are listed; "Default (X)" sends nothing.
      Non-reasoning models show "Not available". If a model rejects a level, generation continues at its default.
 2. Study Setup: study name, number of conditions, samples per condition, persona source (Predefined persona = a
-   published dataset: Toubia et al. Twin-2K-500 (2,058), NVIDIA Nemotron-Personas-USA (1,000,000) or PersonaHub
+   published dataset: Twin-2K-500 (2,058; by Toubia et al.), NVIDIA Nemotron-Personas-USA (1,000,000) or PersonaHub
    (200,000, non-commercial license); Input persona = upload your own Excel sheet; No persona),
    persona assignment (random / in order), temperature (OpenAI reasoning models such as GPT-5.x need temperature 1),
    "Optimize for Prompt Caching" (on by default for any persona source with a cloud model: moves the persona to the
@@ -6546,6 +6700,10 @@ APP LAYOUT (top to bottom)
 4. Questions: question text and scale type — Discrete (integers), Continuous (decimals) or Text (open-ended, optional
    max words) — with scale start, number of points and labels.
 5. Generic instruction: the prompt template. Keep {persona}, {embedded_stimuli} and {answer_template} in it.
+   Below it (cloud models), "Conservative cost estimate": tokens = words × 1.33, images × 1,600, audio seconds × 32,
+   video seconds × 300, plus responses × 200 output tokens (all editable), multiplied by the model's rates (OpenRouter
+   live prices or SEDG's stored list; if none is found, the same model's OpenRouter price or the highest rate among
+   similar models). The "?" next to the total explains each step. Prompt caching can make the real cost lower.
 6. Buttons: View Preview, Download Preview, Download Study Info, Generate Responses, ⬇ Logs (downloads the run log).
 
 GENERATION (cloud)
