@@ -407,7 +407,21 @@
     #sedgHelpLauncher { position: fixed; right: 20px; bottom: 20px; z-index: 900; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
     #sedgHelpBubble { background: #fff; color: #1e293b; border: 1px solid #cbd5e1; border-radius: 12px; padding: 6px 12px; font-size: 13px; font-weight: 600; box-shadow: 0 2px 8px rgba(15,23,42,0.12); cursor: pointer; position: relative; }
     #sedgHelpBubble::after { content: ""; position: absolute; right: 22px; bottom: -6px; width: 10px; height: 10px; background: #fff; border-right: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; transform: rotate(45deg); }
-    #sedgHelpButton { width: 56px; height: 56px; border-radius: 50%; border: none; padding: 0; background: #1e40af; cursor: pointer; box-shadow: 0 4px 12px rgba(15,23,42,0.25); display: flex; align-items: center; justify-content: center; }
+    #sedgHelpButton { width: 60px; height: 60px; border-radius: 50%; border: 3px solid #fff; padding: 0; background: #dbeafe; cursor: pointer; box-shadow: 0 4px 14px rgba(15,23,42,0.28); display: flex; align-items: center; justify-content: center; overflow: hidden; transition: transform 0.2s ease; }
+    #sedgHelpButton:hover { transform: scale(1.07); }
+    #sedgHelpBubbleText { display: inline-block; transition: opacity 0.35s ease; }
+    #sedgHelpBubbleText.fading { opacity: 0; }
+    /* Horse mascot: gentle happy nod, blinking, ear twitch */
+    .sedg-horse-head { transform-box: fill-box; transform-origin: 50% 90%; animation: sedgHorseNod 4.5s ease-in-out infinite; }
+    .sedg-horse-eyes { transform-box: fill-box; transform-origin: center; animation: sedgHorseBlink 5s infinite; }
+    .sedg-horse-ear-left { transform-box: fill-box; transform-origin: 50% 100%; animation: sedgHorseEar 6s ease-in-out infinite; }
+    @keyframes sedgHorseNod { 0%, 100% { transform: rotate(0deg) translateY(0); } 20% { transform: rotate(-5deg) translateY(-1px); } 40% { transform: rotate(0deg) translateY(1px); } 60% { transform: rotate(5deg) translateY(-1px); } 80% { transform: rotate(0deg) translateY(0); } }
+    @keyframes sedgHorseBlink { 0%, 90%, 100% { transform: scaleY(1); } 94% { transform: scaleY(0.1); } }
+    @keyframes sedgHorseEar { 0%, 78%, 100% { transform: rotate(0deg); } 84% { transform: rotate(-16deg); } 90% { transform: rotate(4deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .sedg-horse-head, .sedg-horse-eyes, .sedg-horse-ear-left { animation: none; }
+      #sedgHelpButton, #sedgHelpBubbleText { transition: none; }
+    }
     #sedgHelpButton:focus-visible, #sedgHelpBubble:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
     #sedgHelpPanel { position: fixed; right: 20px; bottom: 20px; z-index: 901; width: min(380px, calc(100vw - 32px)); height: min(560px, calc(100vh - 40px)); background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; box-shadow: 0 8px 28px rgba(15,23,42,0.22); display: flex; flex-direction: column; overflow: hidden; font-size: 14px; }
     #sedgHelpPanel header { background: #1e40af; color: #fff; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -936,7 +950,7 @@ Important rules:
     </div>
 
     <!-- Download / Comments section -->
-    <div class="section">
+    <div class="section" id="commentsSection">
       <h2>Comments</h2>
 
       <div class="comment-input-row">
@@ -975,22 +989,49 @@ Important rules:
 
   <!-- Help chat: launcher (face + "Hi there!") and a non-blocking panel; logic in the sedg-help-chat script below -->
   <div id="sedgHelpLauncher">
-    <div id="sedgHelpBubble" role="button" tabindex="0" onclick="openSedgHelp()" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openSedgHelp(); }">Hi there!</div>
-    <button id="sedgHelpButton" type="button" onclick="openSedgHelp()" aria-label="Open SEDG help chat">
-      <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
-        <circle cx="17" cy="17" r="15" fill="#fde68a" stroke="#fff" stroke-width="2"/>
-        <circle cx="12" cy="14" r="2" fill="#1e293b"/>
-        <circle cx="22" cy="14" r="2" fill="#1e293b"/>
-        <path d="M10.5 20 Q17 26 23.5 20" fill="none" stroke="#1e293b" stroke-width="2" stroke-linecap="round"/>
+    <div id="sedgHelpBubble" role="button" tabindex="0" aria-label="Open SEDG Helper" onclick="openSedgHelp()" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openSedgHelp(); }"><span id="sedgHelpBubbleText">Hi there!</span></div>
+    <button id="sedgHelpButton" type="button" onclick="openSedgHelp()" aria-label="Open SEDG Helper chat">
+      <!-- Horse mascot -->
+      <svg width="54" height="54" viewBox="5 2 50 50" aria-hidden="true">
+        <g class="sedg-horse-head">
+          <!-- ears -->
+          <g class="sedg-horse-ear-left">
+            <path d="M19 19 L16 5 L26 14 Z" fill="#9a5b2e"/>
+            <path d="M19.5 16.5 L18 9 L23.5 14 Z" fill="#f5b7a8"/>
+          </g>
+          <path d="M41 19 L44 5 L34 14 Z" fill="#9a5b2e"/>
+          <path d="M40.5 16.5 L42 9 L36.5 14 Z" fill="#f5b7a8"/>
+          <!-- mane -->
+          <path d="M23 13 Q30 3 37 13 Q34 9 30 11 Q26 9 23 13 Z" fill="#5b3415"/>
+          <!-- head -->
+          <ellipse cx="30" cy="30" rx="14" ry="17" fill="#b9773f"/>
+          <!-- white blaze -->
+          <path d="M28 15 Q30 13 32 15 L31 30 Q30 32 29 30 Z" fill="#fff4e6"/>
+          <!-- muzzle -->
+          <ellipse cx="30" cy="41" rx="11" ry="8" fill="#ecc9a3"/>
+          <ellipse cx="25.5" cy="40" rx="1.6" ry="2.2" fill="#6b3a17"/>
+          <ellipse cx="34.5" cy="40" rx="1.6" ry="2.2" fill="#6b3a17"/>
+          <path d="M26 45.5 Q30 48.5 34 45.5" fill="none" stroke="#6b3a17" stroke-width="1.6" stroke-linecap="round"/>
+          <!-- cheeks -->
+          <circle cx="19.5" cy="35" r="2.6" fill="#f59e9e" opacity="0.6"/>
+          <circle cx="40.5" cy="35" r="2.6" fill="#f59e9e" opacity="0.6"/>
+          <!-- eyes -->
+          <g class="sedg-horse-eyes">
+            <circle cx="23" cy="27" r="3" fill="#1e293b"/>
+            <circle cx="37" cy="27" r="3" fill="#1e293b"/>
+            <circle cx="24" cy="26" r="1" fill="#fff"/>
+            <circle cx="38" cy="26" r="1" fill="#fff"/>
+          </g>
+        </g>
       </svg>
     </button>
   </div>
-  <div id="sedgHelpPanel" role="dialog" aria-label="SEDG help chat" hidden>
+  <div id="sedgHelpPanel" role="dialog" aria-label="SEDG Helper" hidden>
     <header>
-      <strong>SEDG Help</strong>
+      <strong>SEDG Helper</strong>
       <span>
         <button type="button" onclick="clearSedgHelp()" title="Start a new chat" aria-label="Start a new chat">&#8635;</button>
-        <button type="button" onclick="closeSedgHelp()" title="Close" aria-label="Close help chat">&times;</button>
+        <button type="button" onclick="closeSedgHelp()" title="Close" aria-label="Close SEDG Helper">&times;</button>
       </span>
     </header>
     <div id="sedgHelpAccount"></div>
@@ -1002,7 +1043,7 @@ Important rules:
     </form>
     <div id="sedgHelpFooter">
       Shares your settings, the error on screen and the run log — never your API key or study text.
-      Still stuck? <a href="https://github.com/siva-insights/synthstudy.github.io/issues" target="_blank" rel="noopener">Raise an issue</a>.
+      Still stuck? <a href="#commentsSection" onclick="event.preventDefault(); goToSedgComments();">Raise an issue</a>.
     </div>
   </div>
 
@@ -5195,7 +5236,8 @@ Important rules:
     const SEDG_HELP_GUIDE = `You are the help assistant inside SEDG (Synthetic Experimental Data Generator), a web app that
 generates synthetic survey responses from LLMs for behavioral experiments. Help the user fix errors and use the app.
 Answer briefly, in plain language, with numbered steps when there is something to do. Only describe features listed
-here; if you are not sure, say so and suggest "Raise an issue" (GitHub link at the bottom of this chat).
+here; if you are not sure, say so and suggest "Raise an issue" (link at the bottom of this chat; it opens the
+page's Comments section, where the SEDG team reads reports).
 
 APP LAYOUT (top to bottom)
 1. Select LLM Provider: "Open LLM (Local Machine)" or "Proprietary LLM using Cloud".
@@ -5407,7 +5449,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
           const url = creds.provider === "openai-gpt" ? "https://api.openai.com/v1/chat/completions"
             : creds.provider === "openrouter" ? "https://openrouter.ai/api/v1/chat/completions"
             : `${creds.baseUrl}/chat/completions`;
-          const extra = creds.provider === "openrouter" ? { "HTTP-Referer": "https://synthstudy.github.io", "X-Title": "SEDG Help" } : {};
+          const extra = creds.provider === "openrouter" ? { "HTTP-Referer": "https://synthstudy.github.io", "X-Title": "SEDG Helper" } : {};
           response = await post(url, { "Authorization": `Bearer ${creds.key}`, ...extra },
             { model, messages: [{ role: "system", content: system }, ...history] });
           read = (d) => d.choices?.[0]?.message?.content || "";
@@ -5461,7 +5503,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
         const callback = location.origin + location.pathname;
         const url = "https://openrouter.ai/auth?callback_url=" + encodeURIComponent(callback)
           + "&code_challenge=" + challenge + "&code_challenge_method=S256&state=" + state
-          + "&key_label=" + encodeURIComponent("SEDG help chat") + "&expiration=7-days";
+          + "&key_label=" + encodeURIComponent("SEDG Helper") + "&expiration=7-days";
         const popup = window.open(url, OPENROUTER_LOGIN_WINDOW, "width=520,height=720");
         if (!popup) addSedgHelpMessage("system", "Your browser blocked the sign-in window. Allow pop-ups for this site and try again.");
         else addSedgHelpMessage("system", "Finish signing in to OpenRouter in the new window…");
@@ -5630,6 +5672,34 @@ When the diagnostics below show an error, explain the likely cause first, then t
         renderSedgHelpAccount();
       }
     }
+
+    // "Raise an issue": close the chat and take the user to the page's Comments section
+    function goToSedgComments() {
+      closeSedgHelp();
+      const section = document.getElementById("commentsSection");
+      if (!section) return;
+      section.scrollIntoView({ behavior: "smooth", block: "start" });
+      setTimeout(() => {
+        // Finish the move if the smooth scroll was interrupted or isn't supported
+        const top = section.getBoundingClientRect().top;
+        if (top > window.innerHeight * 0.5 || top < -section.offsetHeight) section.scrollIntoView({ block: "start" });
+        document.getElementById("commentText")?.focus({ preventScroll: true });
+      }, 700);
+    }
+
+    // Launcher bubble cycles through friendly greetings while the chat is closed
+    const SEDG_HELP_GREETINGS = ["Hi there!", "Here to help", "Need a hand?", "Ask me anything"];
+    let _sedgGreetingIndex = 0;
+    setInterval(() => {
+      const text = document.getElementById("sedgHelpBubbleText");
+      if (!text || document.getElementById("sedgHelpLauncher")?.hidden) return;
+      text.classList.add("fading");
+      setTimeout(() => {
+        _sedgGreetingIndex = (_sedgGreetingIndex + 1) % SEDG_HELP_GREETINGS.length;
+        text.textContent = SEDG_HELP_GREETINGS[_sedgGreetingIndex];
+        text.classList.remove("fading");
+      }, 350);
+    }, 4000);
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !document.getElementById("sedgHelpPanel")?.hidden) closeSedgHelp();
