@@ -129,6 +129,26 @@
       color: #1e3a8a;
     }
     
+    /* Conservative cost estimate (cloud models): editable token factors and rates */
+    .cost-estimate-panel { margin-top: 12px; padding: 14px; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; color: #1e293b; }
+    .cost-estimate-panel[hidden] { display: none; }
+    .cost-estimate-title { font-weight: bold; color: #1e3a8a; margin-bottom: 4px; }
+    .cost-estimate-intro { font-size: 13px; color: #475569; margin-bottom: 10px; }
+    .cost-factors { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-bottom: 10px; }
+    .cost-factors label { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 13px; font-weight: 600; color: #334155; }
+    .cost-factors label[hidden] { display: none; }
+    .cost-factors input { width: 100%; box-sizing: border-box; margin: 0; padding: 6px 8px; font-size: 14px; }
+    .cost-group-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #64748b; margin: 4px 0 6px; }
+    .cost-source { font-size: 13px; color: #475569; margin-bottom: 10px; }
+    .cost-source.missing { color: #b45309; }
+    .cost-breakdown { width: 100%; border-collapse: collapse; font-size: 13px; margin: 4px 0 8px; }
+    .cost-breakdown td { padding: 4px 6px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+    .cost-breakdown td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .cost-total { font-size: 16px; font-weight: bold; color: #1e3a8a; margin: 6px 0; }
+    .cost-note { font-size: 13px; color: #475569; margin-top: 6px; line-height: 1.45; }
+    .cost-note.caching { color: #065f46; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 6px; padding: 6px 8px; }
+    .cost-reset { margin-top: 8px; padding: 4px 10px; font-size: 13px; }
+
     .progress-container {
       margin-top: 15px;
       background: #e5e7eb;
@@ -777,7 +797,7 @@
             model's default and the Generation Complete box tells you so.
           </span></span>
         </label>
-        <select id="reasoningEffort" name="reasoningEffort"></select>
+        <select id="reasoningEffort" name="reasoningEffort" onchange="updateInputEstimate()"></select>
         <input type="text" id="reasoningEffortOther" name="reasoningEffortOther" placeholder="e.g. low, medium, high" hidden>
         <div id="reasoningEffortNote" class="model-capability-info"></div>
       </div>
@@ -993,6 +1013,43 @@ Important rules:
     <!-- Input size estimate box: word count and model limit comparison -->
     <div id="inputEstimateBox" class="input-estimate-box">
       Approximate input size: Not calculated yet
+    </div>
+
+    <!-- Conservative cost estimate (cloud only): token factors and rates the user can change; filled by updateInputEstimate() -->
+    <div id="costEstimatePanel" class="cost-estimate-panel" hidden>
+      <div class="cost-estimate-title">Conservative cost estimate</div>
+      <div class="cost-estimate-intro">
+        Tokens are estimated from your inputs with the factors below, then multiplied by the selected model's price.
+        Every value can be changed; the estimate updates as you type.
+      </div>
+
+      <div class="cost-group-label">Token factors</div>
+      <div class="cost-factors">
+        <label>Text: tokens per word
+          <input type="number" id="costTokensPerWord" min="0" step="0.01" value="1.33" oninput="onCostFactorInput()"></label>
+        <label>Image: tokens per image
+          <input type="number" id="costTokensPerImage" min="0" step="1" value="1600" oninput="onCostFactorInput()"></label>
+        <label>Audio: tokens per second
+          <input type="number" id="costTokensPerAudioSecond" min="0" step="1" value="32" oninput="onCostFactorInput()"></label>
+        <label>Video: tokens per second
+          <input type="number" id="costTokensPerVideoSecond" min="0" step="1" value="300" oninput="onCostFactorInput()"></label>
+        <label>Expected output tokens per response
+          <input type="number" id="costOutputTokens" min="0" step="1" value="200" oninput="onCostFactorInput()"></label>
+      </div>
+
+      <div class="cost-group-label">Rates (US$ per 1 million tokens)</div>
+      <div class="cost-factors">
+        <label>Input (text, images, video)
+          <input type="number" id="costRateIn" min="0" step="0.0001" placeholder="Enter rate" oninput="onCostRateInput(this)"></label>
+        <label id="costRateAudioWrap" hidden>Audio input
+          <input type="number" id="costRateAudio" min="0" step="0.0001" placeholder="Enter rate" oninput="onCostRateInput(this)"></label>
+        <label>Output
+          <input type="number" id="costRateOut" min="0" step="0.0001" placeholder="Enter rate" oninput="onCostRateInput(this)"></label>
+      </div>
+      <div id="costRateSource" class="cost-source"></div>
+
+      <div id="costEstimateResult"></div>
+      <button type="button" class="cost-reset" onclick="resetCostEstimateInputs()">Reset factors and rates</button>
     </div>
 
     <!-- Generate section: action buttons for preview, study info download, and response generation -->
@@ -2134,9 +2191,10 @@ Important rules:
       "gpt-4.1": { in: 2.00, out: 8.00 },
       "gpt-4.1-mini": { in: 0.40, out: 1.60 },
       "gpt-4o-mini": { in: 0.15, out: 0.60 },
-      "gemini-2.5-pro": { in: 1.25, out: 10.00 },
-      "gemini-2.5-flash": { in: 0.30, out: 2.50 },
-      "gemini-2.5-flash-lite": { in: 0.10, out: 0.40 },
+      // audio: Gemini bills audio input at its own rate (same as text for 2.5 Pro)
+      "gemini-2.5-pro": { in: 1.25, out: 10.00, audio: 1.25 },
+      "gemini-2.5-flash": { in: 0.30, out: 2.50, audio: 1.00 },
+      "gemini-2.5-flash-lite": { in: 0.10, out: 0.40, audio: 0.30 },
       "claude-opus-4-5": { in: 5.00, out: 25.00 },
       "claude-sonnet-4-5": { in: 3.00, out: 15.00 },
       "claude-sonnet-4-20250514": { in: 3.00, out: 15.00 },
@@ -2145,6 +2203,233 @@ Important rules:
     // ponytail: no per-response output token estimate exists elsewhere in the app;
     // assume a modest fixed figure per respondent (short scale/text answers).
     const ASSUMED_OUTPUT_TOKENS_PER_RESPONSE = 200;
+
+    // ── Conservative cost estimate ───────────────────────────────────────────
+    // Default token factors (all editable on the page). Conservative = on the high side of what providers count:
+    // text ≈ 1.33 tokens per English word; an image ≈ up to 1,600 tokens (Claude's cap for a large image);
+    // audio 32 tokens/s and video ≈ 300 tokens/s (Gemini: 258 per frame at 1 frame/s + 32 for the soundtrack).
+    const COST_FACTOR_DEFAULTS = { costTokensPerWord: 1.33, costTokensPerImage: 1600, costTokensPerAudioSecond: 32,
+                                   costTokensPerVideoSecond: 300, costOutputTokens: ASSUMED_OUTPUT_TOKENS_PER_RESPONSE };
+    const COST_FACTORS_STORAGE = "sedgCostFactors";   // this browser only, a convenience
+    const PROVIDER_PRICING_PAGES = {
+      "openai-gpt": { name: "OpenAI pricing page", url: "https://platform.openai.com/docs/pricing" },
+      "google-gemini": { name: "Gemini API pricing page", url: "https://ai.google.dev/gemini-api/docs/pricing" },
+      "anthropic-claude": { name: "Anthropic pricing page", url: "https://www.anthropic.com/pricing#api" },
+      "openrouter": { name: "OpenRouter models page", url: "https://openrouter.ai/models" }
+    };
+    let _costRateKey = "";        // provider|model whose rates are in the rate fields
+    let _estimateSeq = 0;         // ignore results of older, slower estimate runs
+    const _mediaDurationCache = new WeakMap();
+
+    function getCostFactor(id) {
+      const value = parseFloat(document.getElementById(id)?.value);
+      return Number.isFinite(value) && value >= 0 ? value : COST_FACTOR_DEFAULTS[id];
+    }
+
+    function onCostFactorInput() {
+      try {
+        const saved = {};
+        for (const id of Object.keys(COST_FACTOR_DEFAULTS)) saved[id] = document.getElementById(id)?.value ?? "";
+        localStorage.setItem(COST_FACTORS_STORAGE, JSON.stringify(saved));
+      } catch (err) { /* storage blocked: factors still work for this visit */ }
+      updateInputEstimate();
+    }
+
+    function onCostRateInput(input) {
+      input.dataset.edited = "1";   // keep the user's rate until they pick another model
+      updateInputEstimate();
+    }
+
+    function restoreCostFactors() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(COST_FACTORS_STORAGE) || "{}");
+        for (const [id, value] of Object.entries(saved)) {
+          const el = document.getElementById(id);
+          if (el && value !== "" && Number.isFinite(parseFloat(value))) el.value = value;
+        }
+      } catch (err) { /* nothing saved, or storage blocked */ }
+    }
+
+    function resetCostEstimateInputs() {
+      for (const [id, value] of Object.entries(COST_FACTOR_DEFAULTS)) {
+        const el = document.getElementById(id);
+        if (el) el.value = value;
+      }
+      try { localStorage.removeItem(COST_FACTORS_STORAGE); } catch (err) { /* ignore */ }
+      _costRateKey = "";   // refill the rates from the model's price
+      updateInputEstimate();
+    }
+
+    // Price per 1M tokens for the selected model, with where it came from.
+    // OpenRouter: the live price list (falls back to SEDG's stored copy). Direct providers: SEDG's stored list price.
+    async function findModelRates(provider, model) {
+      if (!model) return null;
+      if (provider === "openrouter") {
+        const catalog = await loadOpenRouterCatalog().catch(() => null);
+        const pricing = catalog?.get(model)?.pricing;
+        const perMillion = (v) => (v === undefined || v === null || v === "" ? null : Math.round(parseFloat(v) * 1e6 * 10000) / 10000);
+        if (pricing && perMillion(pricing.prompt) !== null) {
+          return { in: perMillion(pricing.prompt), out: perMillion(pricing.completion), audio: perMillion(pricing.audio),
+                   source: `OpenRouter's live price list for ${model}`, url: `https://openrouter.ai/${model}` };
+        }
+        const stored = OPENROUTER_MODEL_INFO[model];
+        if (stored) {
+          return { in: stored.in, out: stored.out, audio: null,
+                   source: "SEDG's stored copy of the OpenRouter price list (refreshed every 3 months; the live list could not be loaded)",
+                   url: `https://openrouter.ai/${model}` };
+        }
+        return null;
+      }
+      const stored = CLOUD_MODEL_PRICE_PER_1M[model];
+      if (!stored) return null;
+      const page = PROVIDER_PRICING_PAGES[provider];
+      return { in: stored.in, out: stored.out, audio: stored.audio ?? null,
+               source: `SEDG's stored list price for ${model} (standard tier); check the ${page?.name || "provider's pricing page"} for current rates`,
+               url: page?.url || "" };
+    }
+
+    async function getCachedMediaDuration(kind, file) {
+      if (!_mediaDurationCache.has(file)) _mediaDurationCache.set(file, getMediaDuration(kind, file));
+      return _mediaDurationCache.get(file);
+    }
+
+    // Media sent with each prompt, per condition: each placeholder occurrence sends its file once
+    async function getMediaPerPromptByCondition(conditionCount) {
+      const result = [];
+      const unknownLength = new Set();
+      for (let c = 1; c <= conditionCount; c++) {
+        const text = document.getElementById(`condition${c}Stimuli`)?.value || "";
+        const media = { images: 0, audioSeconds: 0, videoSeconds: 0 };
+        for (const m of text.matchAll(/\{(Image|Audio|Video)(\d+)\}/g)) {
+          const kind = m[1].toLowerCase();
+          const file = getMediaFile(kind, parseInt(m[2]));
+          if (!file) continue;
+          if (kind === "image") { media.images++; continue; }
+          const seconds = await getCachedMediaDuration(kind, file);
+          if (seconds === null) { unknownLength.add(`${m[1]} ${m[2]}`); continue; }
+          media[kind === "audio" ? "audioSeconds" : "videoSeconds"] += seconds;
+        }
+        result.push(media);
+      }
+      return { perCondition: result, unknownLength: [...unknownLength] };
+    }
+
+    function formatUsd(amount) {
+      if (!Number.isFinite(amount)) return "n/a";
+      return amount > 0 && amount < 0.01 ? "< $0.01" : `$${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+
+    async function renderCostEstimate({ seq, totalPromptWords, conditionCount, selectedModelName }) {
+      const panel = document.getElementById("costEstimatePanel");
+      if (!panel) return;
+      const isCloud = document.querySelector('input[name="llmProviderType"]:checked')?.value === "cloud";
+      panel.hidden = !isCloud;
+      if (!isCloud) return;
+
+      const provider = document.getElementById("cloudModelProvider")?.value || "";
+      const samplesPerCondition = getEffectiveSampleCount() || 0;
+      const responses = conditionCount * samplesPerCondition;
+      const [rates, media] = await Promise.all([
+        findModelRates(provider, selectedModelName),
+        getMediaPerPromptByCondition(conditionCount)
+      ]);
+      if (seq !== _estimateSeq) return;
+
+      // Fill the rate fields from the model's price when the model changes (the user's own rates are kept otherwise)
+      const rateKey = `${provider}|${selectedModelName}`;
+      const rateFields = { costRateIn: rates?.in, costRateAudio: rates?.audio ?? rates?.in, costRateOut: rates?.out };
+      if (rateKey !== _costRateKey) {
+        for (const [id, value] of Object.entries(rateFields)) {
+          const el = document.getElementById(id);
+          if (!el) continue;
+          el.value = value === null || value === undefined ? "" : value;
+          delete el.dataset.edited;
+        }
+        _costRateKey = rateKey;
+      }
+
+      const totals = media.perCondition.reduce((acc, m) => ({
+        images: acc.images + m.images * samplesPerCondition,
+        audioSeconds: acc.audioSeconds + m.audioSeconds * samplesPerCondition,
+        videoSeconds: acc.videoSeconds + m.videoSeconds * samplesPerCondition
+      }), { images: 0, audioSeconds: 0, videoSeconds: 0 });
+      const usesAudio = totals.audioSeconds > 0 || media.unknownLength.some(n => n.startsWith("Audio"));
+      document.getElementById("costRateAudioWrap").hidden = !usesAudio;
+
+      const f = {
+        word: getCostFactor("costTokensPerWord"), image: getCostFactor("costTokensPerImage"),
+        audio: getCostFactor("costTokensPerAudioSecond"), video: getCostFactor("costTokensPerVideoSecond"),
+        output: getCostFactor("costOutputTokens")
+      };
+      const tokens = {
+        text: Math.round(totalPromptWords * f.word),
+        images: Math.round(totals.images * f.image),
+        audio: Math.round(totals.audioSeconds * f.audio),
+        video: Math.round(totals.videoSeconds * f.video),
+        output: Math.round(responses * f.output)
+      };
+      const rateValue = (id) => { const v = parseFloat(document.getElementById(id)?.value); return Number.isFinite(v) && v >= 0 ? v : null; };
+      const rIn = rateValue("costRateIn"), rAudio = usesAudio ? (rateValue("costRateAudio") ?? rIn) : rIn, rOut = rateValue("costRateOut");
+
+      // Where the rates came from
+      const sourceEl = document.getElementById("costRateSource");
+      const edited = ["costRateIn", "costRateAudio", "costRateOut"].some(id => document.getElementById(id)?.dataset.edited);
+      const page = PROVIDER_PRICING_PAGES[provider];
+      const link = (url, text) => url ? `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(text)}</a>` : escapeHTML(text);
+      if (!selectedModelName) {
+        sourceEl.className = "cost-source";
+        sourceEl.innerHTML = "Select a model to fill in its rates, or enter them yourself.";
+      } else if (rates) {
+        sourceEl.className = "cost-source";
+        sourceEl.innerHTML = `Source: ${link(rates.url, rates.source)}.${edited ? " <b>You have changed a rate</b>; the estimate uses your values." : ""}`
+          + (usesAudio && rates.audio === null ? " No separate audio price is listed, so the input rate is used for audio." : "");
+      } else {
+        sourceEl.className = "cost-source missing";
+        sourceEl.innerHTML = `No price found for ${escapeHTML(selectedModelName)}. Enter its rates from the ${link(page?.url, page?.name || "provider's pricing page")} to see the cost.`;
+      }
+
+      const fmt = (n) => Math.round(n).toLocaleString();
+      const money = (t, rate) => (rate === null ? null : (t / 1e6) * rate);
+      const lines = [
+        ["Text", `${fmt(totalPromptWords)} words × ${f.word}`, tokens.text, money(tokens.text, rIn)]
+      ];
+      if (totals.images) lines.push(["Images", `${fmt(totals.images)} images sent × ${fmt(f.image)}`, tokens.images, money(tokens.images, rIn)]);
+      if (usesAudio) lines.push(["Audio", `${fmt(totals.audioSeconds)} s sent × ${f.audio}/s`, tokens.audio, money(tokens.audio, rAudio)]);
+      if (totals.videoSeconds || media.unknownLength.some(n => n.startsWith("Video"))) {
+        lines.push(["Video", `${fmt(totals.videoSeconds)} s sent × ${f.video}/s`, tokens.video, money(tokens.video, rIn)]);
+      }
+      lines.push(["Output", `${fmt(responses)} responses × ${fmt(f.output)}`, tokens.output, money(tokens.output, rOut)]);
+
+      const inputTokens = tokens.text + tokens.images + tokens.audio + tokens.video;
+      const costKnown = lines.every(l => l[3] !== null);
+      const total = lines.reduce((sum, l) => sum + (l[3] || 0), 0);
+      const rateLabel = (name, rate) => rate === null ? `${name}: rate missing` : `${name} at $${rate}/1M`;
+
+      let html = `<table class="cost-breakdown"><tbody>`
+        + lines.map(([name, how, t, cost]) => `<tr><td><b>${name}</b></td><td>${escapeHTML(how)} = ${fmt(t)} tokens</td><td>${cost === null ? "—" : formatUsd(cost)}</td></tr>`).join("")
+        + `</tbody></table>`;
+      html += `<div class="cost-total">Estimated cost: ${costKnown ? formatUsd(total) : "enter the missing rate(s) above"}</div>`;
+      html += `<div class="cost-note">${fmt(inputTokens)} input tokens (${rateLabel("input", rIn)}${usesAudio && rAudio !== rIn ? `; ${rateLabel("audio", rAudio)}` : ""})
+        + ${fmt(tokens.output)} output tokens (${rateLabel("output", rOut)}), for ${fmt(responses)} responses.
+        Conservative: every input token is priced at the full rate, and retries for invalid answers (up to 5 per respondent) would add to this.</div>`;
+      if (media.unknownLength.length) {
+        html += `<div class="cost-note">⚠ The length of ${escapeHTML(media.unknownLength.join(", "))} couldn't be read, so it isn't counted.</div>`;
+      }
+      const personaSelection = document.getElementById("personaSelection")?.value || "default";
+      const cachingOn = personaSelection === "none" || isPersonaCacheModeOn();
+      if (cachingOn) {
+        html += `<div class="cost-note caching"><b>Prompt caching is on</b>, so the actual cost may be lower: the part of the prompt
+          that repeats is often billed at a much lower cached rate (commonly 50–90% less, depending on the provider and model).
+          This estimate does not subtract that saving.</div>`;
+      }
+      const effort = typeof getSelectedReasoningEffort === "function" ? getSelectedReasoningEffort() : "";
+      if (effort && effort !== "none" && effort !== "minimal") {
+        html += `<div class="cost-note">Reasoning effort is set: thinking is billed as output tokens, so raise
+          "Expected output tokens per response" for a closer estimate.</div>`;
+      }
+      document.getElementById("costEstimateResult").innerHTML = html;
+    }
+    // ────────────────────────────────────────────────────────────────────────
 
     function getModelWordLimit(modelName) {
       // Local Ollama models share one context window for input + output combined.
@@ -2250,6 +2535,7 @@ Important rules:
     }
 
     async function updateInputEstimate() {
+      const seq = ++_estimateSeq;
       const selectedModelName = getSelectedModelName();
       const conditionCount = parseInt(document.getElementById("conditionCount")?.value) || 0;
       const questionNumbers = getExistingQuestionNumbers();
@@ -2303,8 +2589,10 @@ Important rules:
         }
       }
 
-      const approxTokens = Math.round(totalPromptWords * WORDS_PER_TOKEN);
-      const tokenNote = `(sum of actual prompt words × ${WORDS_PER_TOKEN}; image tokens not included)`;
+      if (seq !== _estimateSeq) return;
+      const wordFactor = getCostFactor("costTokensPerWord");
+      const approxTokens = Math.round(totalPromptWords * wordFactor);
+      const tokenNote = `(text only: sum of actual prompt words × ${wordFactor}; images, audio and video are in the cost estimate below for cloud models)`;
 
       let message = `Approx. total tokens for this study: <strong>${approxTokens.toLocaleString()}</strong>
         <span style="color:#64748b; font-size:12px;">${tokenNote}</span>`;
@@ -2324,21 +2612,14 @@ Important rules:
         message += `<br><span style="color:#64748b;">Select a model to check against its input limit.</span>`;
       }
 
-      // ponytail: FEATURE 18 — cloud-only cost estimate, reuses approxTokens (input) above
-      const selectedProvider = document.querySelector('input[name="llmProviderType"]:checked');
-      if (selectedProvider && selectedProvider.value === "cloud") {
-        const totalRespondents = conditionCount * (getEffectiveSampleCount() || 0);
-        const pricing = selectedModelName ? (CLOUD_MODEL_PRICE_PER_1M[selectedModelName] || OPENROUTER_MODEL_INFO[selectedModelName]) : null;
-        if (pricing && totalRespondents > 0) {
-          const outputTokens = totalRespondents * ASSUMED_OUTPUT_TOKENS_PER_RESPONSE;
-          const cost = (approxTokens / 1e6) * pricing.in + (outputTokens / 1e6) * pricing.out;
-          message += `<br><span style="color:#475569;">Est. cost: ~$${cost.toFixed(2)} (rough)</span>`;
-        } else {
-          message += `<br><span style="color:#64748b;">Est. cost: n/a</span>`;
-        }
-      }
-
       document.getElementById("inputEstimateBox").innerHTML = message;
+
+      // Cloud models: conservative cost estimate with editable token factors and rates
+      try {
+        await renderCostEstimate({ seq, totalPromptWords, conditionCount, selectedModelName });
+      } catch (err) {
+        _log(`[COST] Estimate failed: ${err.message}`);
+      }
     }
     
     function togglePersonaUpload() {
@@ -2546,7 +2827,7 @@ Important rules:
         container.innerHTML += `
           <div style="display:flex;align-items:center;gap:12px;margin-top:10px;">
             <label style="font-weight:bold;white-space:nowrap;margin:0;">Upload ${k.label} ${i}:</label>
-            <input type="file" accept="${k.accept}" id="${k.inputPrefix}${i}" style="margin:0;font-size:14px;"${kind === "image" ? "" : ` onchange="checkRestoredMediaFile('${kind}', ${i})"`}>
+            <input type="file" accept="${k.accept}" id="${k.inputPrefix}${i}" style="margin:0;font-size:14px;" onchange="${kind === "image" ? "" : `checkRestoredMediaFile('${kind}', ${i}); `}updateInputEstimate();">
           </div>${kind === "image" ? "" : `
           <div id="${k.inputPrefix}${i}Note" class="media-restore-note" hidden></div>`}
         `;
@@ -3178,6 +3459,7 @@ Important rules:
     window.addEventListener("load", updatePredefinedDatasetNote);
     // The browser may restore form fields on reload without firing change events: match the instruction to them
     window.addEventListener("load", syncInstructionPersonaOrder);
+    window.addEventListener("load", () => { restoreCostFactors(); updateInputEstimate(); });
 
     // Retries with growing waits: Hugging Face's services return occasional transient errors and rate limits
     // (rate-limit replies carry no CORS header, so the browser only sees a network error)
