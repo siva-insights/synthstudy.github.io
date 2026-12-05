@@ -43,6 +43,20 @@
     .media-restore-note.ok { color: #15803d; }
     .media-restore-note.warn { color: #b45309; }
 
+    /* Unfinished-run recovery banner and error help box */
+    .run-recovery { margin-top: 12px; padding: 12px 14px; background: #eff6ff; border: 1px solid #93c5fd; border-radius: 8px; color: #1e3a8a; font-size: 14px; }
+    .run-recovery[hidden] { display: none; }
+    .run-recovery-item { margin-top: 8px; padding-top: 8px; border-top: 1px solid #bfdbfe; }
+    .run-recovery button, .error-help button { margin: 6px 8px 0 0; padding: 6px 12px; font-size: 13px; }
+    .run-recovery .secondary, .error-help .secondary { background: #fff; color: #1e3a8a; border: 1px solid #93c5fd; }
+    .run-recovery .secondary:hover, .error-help .secondary:hover { background: #eff6ff; }
+    .run-recovery-note { font-size: 12px; color: #475569; margin-top: 6px; }
+    .error-help { margin-top: 10px; }
+    .error-help-label { font-size: 13px; font-weight: 600; color: #475569; margin-bottom: 4px; }
+    .error-help-text { margin: 0; padding: 8px 10px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; color: #7f1d1d;
+      font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 180px; overflow: auto; }
+    .error-help-hint { font-size: 12px; color: #64748b; margin-top: 6px; }
+
     /* Model capability indicator styles */
     .model-capability-info { margin-top: 5px; font-size: 13px; min-height: 18px; }
     .model-capability-info.text-only { color: #64748b; }
@@ -559,6 +573,9 @@
       human data before drawing conclusions.
       <span onclick="dismissEthicalUseBanner()" title="Dismiss" style="position:absolute;top:8px;right:12px;cursor:pointer;font-weight:bold;color:#92400e;">&times;</span>
     </div>
+
+    <!-- Shown when a cloud run was interrupted (tab closed, crash) and its finished responses are saved in this browser -->
+    <div id="runRecoveryBanner" class="run-recovery" hidden></div>
 
     <div class="cite-button-wrap">
       <button onclick="showCitations()">Cite this generator</button>
@@ -1272,6 +1289,10 @@ Important rules:
     let cloudGenerationColumns = [];
     let cloudGenerationTimestamp = "";
     let cloudGenerationReasoning = null;
+    let cloudGenerationContext = null;  // settings captured when the run started (they label the downloaded file)
+    let _cloudRunActive = false;        // a cloud run is in progress: warn before leaving the page
+    let _activeRunSaver = null;         // saves each finished row of the current run in this browser
+    let _currentRunId = null;
 
     // Seeded PRNG (mulberry32) — deterministic float generator so preview and generation
     // can draw the same shuffled order/condition assignment for a given seed.
@@ -5598,6 +5619,8 @@ Important rules:
       } finally {
         row.seconds_taken = ((Date.now() - startTime) / 1000).toFixed(3);
       }
+      // Keep a copy in this browser so a closed tab doesn't lose it (never blocks or breaks the run)
+      if (_activeRunSaver) _activeRunSaver(row);
       return rateLimited;
     }
 
@@ -5921,16 +5944,27 @@ Important rules:
         alert("No generated responses are available to download.");
         return;
       }
+      // Settings as they were when the run started (falls back to the page, as before)
+      const context = cloudGenerationContext || captureGenerationContext(cloudGenerationColumns, cloudGenerationRows.length);
+      const partial = context.total && cloudGenerationRows.length < context.total;
+      return writeGenerationFile(cloudGenerationRows, { ...context, columns: cloudGenerationColumns, reasoning: cloudGenerationReasoning },
+        partial ? `SEDG_partial_${cloudGenerationRows.length}of${context.total}_${cloudGenerationTimestamp}`
+                : `SEDG_${cloudGenerationRows.length}samples_${cloudGenerationTimestamp}`, setCloudDownloadStatus);
+    }
 
-      const provider = document.getElementById("cloudModelProvider")?.value || "";
-      const model = getSelectedModelName();
-      const temperature = document.getElementById("temperature")?.value || "0";
-      const seed = getSeed();
-      const promptTemplate = document.getElementById("genericInstruction")?.value || "";
-      const conditionCount = parseInt(document.getElementById("conditionCount")?.value) || 0;
-      const sampleCount = parseInt(document.getElementById("sampleCount")?.value) || 0;
+    // Writes the Excel file (CSV if Excel fails) with the provenance columns and the manifest sheet.
+    // Returns true once a file was handed to the browser.
+    function writeGenerationFile(generatedRows, context, baseFilename, setStatus = () => {}) {
+      const provider = context.provider || "";
+      const model = context.model || "";
+      const temperature = context.temperature ?? "0";
+      const seed = context.seed ?? "";
+      const conditionCount = context.conditionCount || 0;
+      const sampleCount = context.sampleCount || 0;
+      const generationColumns = context.columns || Object.keys(generatedRows[0] || {});
+      const generationReasoning = context.reasoning || null;
 
-      const rowsWithProvenance = cloudGenerationRows.map((row) => ({
+      const rowsWithProvenance = generatedRows.map((row) => ({
         ...row,
         data_source: "LLM-synthetic",
         sedg_version: SEDG_VERSION,
@@ -5939,8 +5973,7 @@ Important rules:
         temperature: temperature,
         seed: seed
       }));
-      const columnsWithProvenance = [...cloudGenerationColumns, "data_source", "sedg_version", "provider", "model", "temperature", "seed"];
-      const baseFilename = `SEDG_${cloudGenerationRows.length}samples_${cloudGenerationTimestamp}`;
+      const columnsWithProvenance = [...generationColumns, "data_source", "sedg_version", "provider", "model", "temperature", "seed"];
 
       try {
         if (!window.XLSX) throw new Error("Excel library (XLSX) is not loaded");
@@ -5955,45 +5988,299 @@ Important rules:
           { key: "model", value: model },
           { key: "temperature", value: temperature },
           { key: "seed", value: seed },
-          { key: "prompt_template_hash", value: hashString(promptTemplate) },
+          { key: "prompt_template_hash", value: context.promptTemplateHash ?? "" },
           { key: "generated_at_utc", value: new Date().toISOString() },
           { key: "n_conditions", value: conditionCount },
           { key: "n_per_condition", value: sampleCount }
         ];
-        if (cloudGenerationReasoning) {
+        if (generationReasoning) {
           manifestRows.push(
-            { key: "reasoning_effort_requested", value: cloudGenerationReasoning.requested },
-            { key: "reasoning_effort_applied", value: cloudGenerationReasoning.applied }
+            { key: "reasoning_effort_requested", value: generationReasoning.requested },
+            { key: "reasoning_effort_applied", value: generationReasoning.applied }
           );
+        }
+        if (generatedRows.length < (context.total || generatedRows.length)) {
+          manifestRows.push({ key: "partial_run", value: `${generatedRows.length} of ${context.total} responses (the run did not finish)` });
         }
         const manifestSheet = XLSX.utils.json_to_sheet(manifestRows, { header: ["key", "value"] });
         XLSX.utils.book_append_sheet(workbook, manifestSheet, "manifest");
 
         XLSX.writeFile(workbook, `${baseFilename}.xlsx`);
-        setCloudDownloadStatus("✓ Excel file downloaded. Check your Downloads folder.", "#16a34a");
+        setStatus("✓ Excel file downloaded. Check your Downloads folder.", "#16a34a");
       } catch (excelErr) {
         _log(`[DOWNLOAD] Excel export failed: ${excelErr.message} — falling back to CSV`);
         downloadRowsAsCsv(rowsWithProvenance, columnsWithProvenance, `${baseFilename}.csv`);
-        setCloudDownloadStatus(
+        setStatus(
           `Excel file could not be created (${escapeHTML(excelErr.message)}), so your responses were downloaded as a <strong>CSV</strong> file instead. ` +
           `It contains every row in full and opens in Excel.`,
           "#d97706"
         );
       }
+      return true;
     }
 
-    function showCloudGenerationError(message) {
+    // withHelp: show the exact error with Copy / Ask SEDG Helper / Raise an issue (for real errors, not form reminders)
+    function showCloudGenerationError(message, withHelp = false, extraHtml = "") {
       const previewArea = document.getElementById("previewArea");
 
       if (previewArea) {
         previewArea.innerHTML = `
           <div class="preview-box">
             <div class="preview-title">Generation Failed</div>
-            <p>${escapeHTML(message)}</p>
+            <p>${escapeHTML(withHelp ? "Something went wrong. The error message is below." : message)}</p>
+            ${withHelp ? renderErrorHelp(message) : ""}
+            ${extraHtml}
           </div>
         `;
       }
     }
+
+    // ── Error help: show the exact error, copy it, or hand it to SEDG Helper / Raise an issue ─────────────
+    const _errorHelpMessages = {};
+    let _errorHelpSeq = 0;
+
+    function cleanErrorText(message) {
+      const text = String(message ?? "").trim() || "Unknown error";
+      const masked = typeof maskSecrets === "function" ? maskSecrets(text) : text;
+      return masked.length > 1500 ? masked.slice(0, 1500) + " …(shortened)" : masked;
+    }
+
+    function renderErrorHelp(message, label = "Error message") {
+      const id = `err${++_errorHelpSeq}`;
+      _errorHelpMessages[id] = cleanErrorText(message);
+      return `
+        <div class="error-help">
+          <div class="error-help-label">${escapeHTML(label)}</div>
+          <pre class="error-help-text">${escapeHTML(_errorHelpMessages[id])}</pre>
+          <button type="button" class="secondary" onclick="copyErrorHelp('${id}', this)">Copy</button>
+          <button type="button" onclick="askHelperAboutError('${id}')">Ask SEDG Helper</button>
+          <button type="button" class="secondary" onclick="reportErrorAsIssue('${id}')">Raise an issue</button>
+          <div class="error-help-hint">"Ask SEDG Helper" pastes this error into the chat; "Raise an issue" pastes it into the issue form.
+            API keys are hidden automatically, but please check it doesn't contain anything private before posting.</div>
+        </div>`;
+    }
+
+    async function copyErrorHelp(id, button) {
+      const text = _errorHelpMessages[id] || "";
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (err) {
+        const area = document.createElement("textarea");
+        area.value = text; document.body.appendChild(area); area.select();
+        try { document.execCommand("copy"); } catch (e) { /* ignore */ }
+        area.remove();
+      }
+      if (button) { button.textContent = "Copied ✓"; setTimeout(() => { button.textContent = "Copy"; }, 2000); }
+    }
+
+    function askHelperAboutError(id) {
+      const text = _errorHelpMessages[id] || "";
+      if (typeof openSedgHelp === "function") openSedgHelp();
+      const input = document.getElementById("sedgHelpInput");
+      if (!input) return;
+      input.value = `I got this error in SEDG:\n\`\`\`\n${text}\n\`\`\`\nWhat does it mean and how do I fix it?`;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+    }
+
+    function reportErrorAsIssue(id) {
+      const text = _errorHelpMessages[id] || "";
+      if (typeof showCommunityTab === "function") showCommunityTab("issue");
+      const description = document.getElementById("issueDescription");
+      const block = `Error message:\n\`\`\`\n${text}\n\`\`\`\n\nWhat I was doing: `;
+      if (description) description.value = description.value.trim() ? `${description.value.trim()}\n\n${block}` : block;
+      const title = document.getElementById("issueTitle");
+      if (title && !title.value.trim()) title.value = "Error while generating responses";
+      document.getElementById("commentsSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      setTimeout(() => { if (description) { description.focus(); description.setSelectionRange(description.value.length, description.value.length); } }, 400);
+    }
+
+    // ── Saving cloud runs in this browser (IndexedDB) ─────────────────────────────────────────────────────
+    // Each finished response is stored as it arrives, so closing the tab mid-run loses nothing. Stored only on
+    // this computer (never sent anywhere), never the API key; removed after the full file downloads, on Discard,
+    // or after 7 days.
+    const RUN_DB_NAME = "sedg-runs";
+    const RUN_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+    let _runDbPromise = null;
+
+    function openRunDb() {
+      if (!_runDbPromise) {
+        _runDbPromise = new Promise((resolve, reject) => {
+          if (!window.indexedDB) { reject(new Error("IndexedDB not available")); return; }
+          const request = indexedDB.open(RUN_DB_NAME, 1);
+          request.onupgradeneeded = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains("runs")) db.createObjectStore("runs", { keyPath: "runId" });
+            if (!db.objectStoreNames.contains("rows")) db.createObjectStore("rows", { keyPath: ["runId", "respondentId"] }).createIndex("byRun", "runId");
+          };
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+          request.onblocked = () => reject(new Error("IndexedDB blocked"));
+        }).catch(err => { _runDbPromise = null; throw err; });
+      }
+      return _runDbPromise;
+    }
+
+    async function runDbRequest(storeName, mode, action) {
+      const db = await openRunDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, mode);
+        const request = action(tx.objectStore(storeName));
+        tx.oncomplete = () => resolve(request?.result);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    }
+
+    async function saveRunMeta(meta) {
+      try { await runDbRequest("runs", "readwrite", store => store.put(meta)); }
+      catch (err) { _log(`[RUN SAVE] Could not save run details: ${err.message}`); }
+    }
+
+    async function getRunRows(runId) {
+      const records = await runDbRequest("rows", "readonly", store => store.index("byRun").getAll(runId));
+      return (records || []).map(r => r.row).sort((a, b) => (parseInt(a.respondent_id) || 0) - (parseInt(b.respondent_id) || 0));
+    }
+
+    async function deleteSavedRun(runId) {
+      try {
+        const db = await openRunDb();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(["runs", "rows"], "readwrite");
+          tx.objectStore("runs").delete(runId);
+          const cursorRequest = tx.objectStore("rows").index("byRun").openKeyCursor(IDBKeyRange.only(runId));
+          cursorRequest.onsuccess = () => {
+            const cursor = cursorRequest.result;
+            if (cursor) { tx.objectStore("rows").delete(cursor.primaryKey); cursor.continue(); }
+          };
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (err) { _log(`[RUN SAVE] Could not remove saved run: ${err.message}`); }
+    }
+
+    // Starts saving a run; finish(status) stops saving and records how it ended
+    function startSavingRun(total, context) {
+      const runId = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const meta = { runId, status: "running", startedAt: Date.now(), updatedAt: Date.now(), total, saved: 0, context };
+      const savedIds = new Set();
+      const pending = new Set();
+      let metaTimer = null;
+      _currentRunId = runId;
+      saveRunMeta({ ...meta });
+      _activeRunSaver = (row) => {
+        const copy = { ...row };
+        const write = runDbRequest("rows", "readwrite", store => store.put({ runId, respondentId: String(copy.respondent_id), row: copy }))
+          .then(() => {
+            savedIds.add(String(copy.respondent_id));
+            meta.saved = savedIds.size;
+            meta.updatedAt = Date.now();
+            meta.context = { ...meta.context, reasoning: reasoningEffortSummary() };
+            if (!metaTimer) metaTimer = setTimeout(() => { metaTimer = null; saveRunMeta({ ...meta }); }, 500);
+          })
+          .catch(err => _log(`[RUN SAVE] Could not save a response: ${err.message}`))
+          .finally(() => pending.delete(write));
+        pending.add(write);
+      };
+      // Hold a lock while the run is going, so another SEDG tab doesn't offer to "recover" a run that's still running
+      let releaseLock = null;
+      if (navigator.locks?.request) {
+        navigator.locks.request(`sedg-${runId}`, () => new Promise(resolve => { releaseLock = resolve; })).catch(() => {});
+      }
+      return {
+        runId,
+        async finish(status) {
+          _activeRunSaver = null;
+          await Promise.allSettled([...pending]);
+          if (metaTimer) { clearTimeout(metaTimer); metaTimer = null; }
+          await saveRunMeta({ ...meta, status, updatedAt: Date.now() });
+          if (releaseLock) releaseLock();
+          _currentRunId = null;
+        }
+      };
+    }
+
+    // Settings that describe a run, captured at its start (they label the downloaded file)
+    function captureGenerationContext(columns, total) {
+      return {
+        studyName: document.getElementById("studyName")?.value.trim() || "",
+        provider: document.getElementById("cloudModelProvider")?.value || "",
+        model: getSelectedModelName(),
+        temperature: document.getElementById("temperature")?.value || "0",
+        seed: getSeed(),
+        promptTemplateHash: hashString(document.getElementById("genericInstruction")?.value || ""),
+        conditionCount: parseInt(document.getElementById("conditionCount")?.value) || 0,
+        sampleCount: parseInt(document.getElementById("sampleCount")?.value) || 0,
+        columns,
+        total,
+        reasoning: null
+      };
+    }
+
+    // Unfinished runs saved in this browser (not running in another tab), newest first; old ones are removed
+    async function findUnfinishedRuns() {
+      let runs = [];
+      try { runs = await runDbRequest("runs", "readonly", store => store.getAll()) || []; }
+      catch (err) { return []; }
+      let held = new Set();
+      try { held = new Set(((await navigator.locks?.query?.())?.held || []).map(l => l.name)); } catch (err) { /* no lock info */ }
+      const keep = [];
+      for (const run of runs) {
+        if (Date.now() - (run.updatedAt || run.startedAt || 0) > RUN_MAX_AGE_MS) { await deleteSavedRun(run.runId); continue; }
+        if (held.has(`sedg-${run.runId}`) || run.runId === _currentRunId) continue;
+        if ((run.saved || 0) > 0) keep.push(run);
+      }
+      return keep.sort((a, b) => b.startedAt - a.startedAt);
+    }
+
+    async function renderRunRecoveryBanner() {
+      const banner = document.getElementById("runRecoveryBanner");
+      if (!banner) return;
+      const runs = await findUnfinishedRuns();
+      if (!runs.length) { banner.hidden = true; banner.innerHTML = ""; return; }
+      const when = (t) => new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+      banner.innerHTML = `<b>Saved responses from an unfinished run</b>
+        <div class="run-recovery-note">This run didn't finish (the page was closed, reloaded or stopped). The responses that were
+          finished are saved in this browser only.</div>`
+        + runs.slice(0, 5).map(run => `
+          <div class="run-recovery-item">
+            ${escapeHTML(run.context?.studyName || "Untitled study")} · ${escapeHTML(run.context?.model || "model")} ·
+            started ${escapeHTML(when(run.startedAt))} · <b>${(run.saved || 0).toLocaleString()} of ${(run.total || 0).toLocaleString()}</b> responses saved${run.downloaded ? " · downloaded ✓" : ""}<br>
+            <button type="button" onclick="downloadSavedRun('${run.runId}', this)">Download saved responses</button>
+            <button type="button" class="secondary" onclick="discardSavedRun('${run.runId}')">Discard</button>
+          </div>`).join("")
+        + `<div class="run-recovery-note">Saved runs are removed automatically after 7 days. On a shared computer, discard them after downloading.</div>`;
+      banner.hidden = false;
+    }
+
+    async function downloadSavedRun(runId, button) {
+      try {
+        const run = await runDbRequest("runs", "readonly", store => store.get(runId));
+        const rows = await getRunRows(runId);
+        if (!run || !rows.length) { alert("No saved responses were found for this run."); return; }
+        writeGenerationFile(rows, run.context, `SEDG_partial_${rows.length}of${run.total}_${formatTimestampForFilename(new Date(run.startedAt))}`);
+        await saveRunMeta({ ...run, downloaded: true });
+        if (button) button.textContent = "Downloaded ✓";
+      } catch (err) {
+        alert("Could not download the saved responses: " + (err.message || err));
+      }
+    }
+
+    async function discardSavedRun(runId) {
+      if (!confirm("Remove these saved responses from this browser? Download them first if you need them.")) return;
+      await deleteSavedRun(runId);
+      renderRunRecoveryBanner();
+    }
+
+    window.addEventListener("load", () => { renderRunRecoveryBanner().catch(() => {}); });
+
+    // Leaving the page during a cloud run: the browser asks the user to confirm (in its own wording)
+    window.addEventListener("beforeunload", (event) => {
+      if (!_cloudRunActive) return;
+      event.preventDefault();
+      event.returnValue = "";
+    });
+    // ────────────────────────────────────────────────────────────────────────
 
     // Generation orchestration — Cloud: top-level cloud generation entry point
     async function generateCloudResponses() {
@@ -6065,7 +6352,7 @@ Important rules:
       try {
         await showPreview();
       } catch (error) {
-        showCloudGenerationError(error.message || "Could not build the preview table for generation.");
+        showCloudGenerationError(error.message || "Could not build the preview table for generation.", true);
         return;
       }
 
@@ -6122,28 +6409,58 @@ Important rules:
         </div>
       `;
 
-      const imagesData = await getSharedMediaData();   // images, audio and video
+      // Save each finished response in this browser and warn before leaving, until the run ends
+      cloudGenerationColumns = getPreviewOutputColumns(questionNumbers);
+      cloudGenerationContext = captureGenerationContext(cloudGenerationColumns, totalSamples);
+      cloudGenerationRows = [];
+      const runSave = startSavingRun(totalSamples, cloudGenerationContext);
+      _cloudRunActive = true;
 
-      await runCloudGenerationAdaptive(
-        rows,
-        cloudModelProvider,
-        apiKey,
-        modelName,
-        temperature,
-        questionNumbers,
-        initial,
-        max,
-        updateCloudGenerationProgress,
-        imagesData,
-        cacheCtx
-      );
+      try {
+        const imagesData = await getSharedMediaData();   // images, audio and video
+
+        await runCloudGenerationAdaptive(
+          rows,
+          cloudModelProvider,
+          apiKey,
+          modelName,
+          temperature,
+          questionNumbers,
+          initial,
+          max,
+          updateCloudGenerationProgress,
+          imagesData,
+          cacheCtx
+        );
+      } catch (error) {
+        // The run stopped part-way: show the error and offer the responses that did finish
+        _cloudRunActive = false;
+        await runSave.finish("failed");
+        _log(`ERROR during generation: [${error.name}] ${error.message}`);
+        const finished = rows.filter(row => row.validation);
+        cloudGenerationRows = finished;
+        cloudGenerationTimestamp = formatTimestampForFilename();
+        cloudGenerationReasoning = reasoningEffortSummary();
+        const partialHtml = finished.length
+          ? `<p><strong>${finished.length} of ${totalSamples}</strong> responses finished before the error. They are also saved in this browser.</p>
+             <p id="cloudDownloadStatus" style="font-weight:600;"></p>
+             <button type="button" onclick="downloadCloudGenerationResults()">Download the ${finished.length} finished responses</button>`
+          : `<p>No responses had finished before the error.</p>`;
+        showCloudGenerationError(error.message || String(error), true, partialHtml);
+        return;
+      }
+      _cloudRunActive = false;
 
       cloudGenerationRows = rows;
-      cloudGenerationColumns = getPreviewOutputColumns(questionNumbers);
       cloudGenerationTimestamp = formatTimestampForFilename();
 
-      await incrementSiteMetricBy("synthetic_responses_generated", totalSamples);
-      await loadSiteMetrics();
+      // Site counters are not essential: never let them stop the results from being shown and downloaded
+      try {
+        await incrementSiteMetricBy("synthetic_responses_generated", totalSamples);
+        await loadSiteMetrics();
+      } catch (metricError) {
+        _log(`[METRICS] Could not update site counters: ${metricError.message}`);
+      }
 
       cloudGenerationReasoning = reasoningEffortSummary();
       _log(`=== GENERATION COMPLETE — ${totalSamples} responses — reasoning effort applied: ${cloudGenerationReasoning.applied} ===`);
@@ -6153,18 +6470,37 @@ Important rules:
            (${escapeHTML(_reasoningRun.defaultLabel)}).</p>`
         : `<p style="font-size:13px;color:#475569;"><strong>Reasoning effort:</strong> ${escapeHTML(cloudGenerationReasoning.applied)}</p>`;
 
+      // Responses whose requests failed: show the (most common) error with Copy / Ask SEDG Helper / Raise an issue
+      const failedRows = rows.filter(row => row.validation === "error" || row.validation === "rate_limited");
+      let failedHtml = "";
+      if (failedRows.length) {
+        const counts = new Map();
+        for (const row of failedRows) {
+          const message = String(row.raw_response || "Unknown error");
+          counts.set(message, (counts.get(message) || 0) + 1);
+        }
+        const [topMessage, topCount] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+        failedHtml = `<p style="color:#b91c1c;"><strong>⚠ ${failedRows.length} of ${totalSamples} responses failed</strong>
+            (marked "error" in the validation column of the file). ${counts.size > 1 ? `The most common error (${topCount} of them) is below.` : "The error is below."}</p>
+          ${renderErrorHelp(topMessage)}`;
+      }
+
       previewArea.innerHTML = `
         <div class="preview-box">
           <div class="preview-title">Generation Complete</div>
           <p><strong>Total responses generated:</strong> ${totalSamples}</p>
           ${reasoningNote}
+          ${failedHtml}
           <p id="cloudDownloadStatus" style="font-weight:600;"></p>
           <button type="button" onclick="downloadCloudGenerationResults()">Download Responses</button>
         </div>
       `;
 
-      // Auto-download once; the button stays for re-downloading or if the browser blocked it
-      downloadCloudGenerationResults();
+      // Auto-download once; the button stays for re-downloading or if the browser blocked it.
+      // The copy saved in this browser is removed once the full file has been handed to the browser.
+      const downloaded = downloadCloudGenerationResults();
+      await runSave.finish("complete");
+      if (downloaded) await deleteSavedRun(runSave.runId);
 
       renderAnalysisPanel();
     }
@@ -6561,6 +6897,11 @@ GENERATION (cloud)
 - Answers are parsed as Q1=3 etc.; invalid answers are retried up to 5 times. The output Excel file has one row per
   respondent with validation, invalid_questions, retry_count, raw_response and one column per question.
 - No persona: one request per condition runs first so the provider can cache the shared prompt (cheaper).
+- Each finished response is saved in the browser while a cloud run is going. Closing or reloading the tab asks for
+  confirmation; if it is closed anyway, reopening SEDG shows "Saved responses from an unfinished run" with Download
+  (an Excel file marked partial) and Discard. Saved runs stay only in that browser and are removed after 7 days.
+- If a run stops with an error, the box shows the exact error with Copy, "Ask SEDG Helper" and "Raise an issue", and
+  offers to download the responses that finished. Failed responses in a completed run are shown the same way.
 
 COMMON ERRORS AND FIXES
 - "{Qn} is referenced … but Question n has not been added" / "Question n … not referenced": add the question or the
