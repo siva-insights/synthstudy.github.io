@@ -1,0 +1,56 @@
+name: Sync discussion topics
+
+# Exports the "Join the conversation" GitHub Discussions to topics.json on the community-data branch,
+# which SEDG's page reads to list topics. Runs hourly; can also be started from the Actions tab.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  discussions: read
+
+concurrency:
+  group: sync-discussion-topics
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: app
+
+      - name: Check out (or create) the community-data branch
+        run: |
+          git clone --quiet "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+          cd data
+          if git ls-remote --exit-code --heads origin community-data >/dev/null; then
+            git checkout --quiet community-data
+          else
+            git checkout --quiet --orphan community-data
+            git rm -rf --quiet . || true
+            echo "Data for SEDG's community tabs, updated by a workflow. Don't edit by hand." > README.md
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Export topics
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 app/scripts/sync_discussion_topics.py data/topics.json
+
+      - name: Commit if changed
+        run: |
+          cd data
+          git add -A
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -m "Update discussion topics"
+          git push --quiet origin community-data
