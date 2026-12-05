@@ -891,12 +891,12 @@
             <select id="personaSelection" name="personaSelection" onchange="togglePersonaUpload(); togglePersonaOrder(); updateInputEstimate();">
               <option value="default">Predefined persona</option>
               <option value="custom">Input persona</option>
-              <option value="none">No persona</option>
+              <option value="none" selected>No persona</option>
             </select>
           </td>
         </tr>
 
-        <tr id="predefinedDatasetRow">
+        <tr id="predefinedDatasetRow" hidden>
           <td><label for="predefinedPersonaDataset">Select Persona Dataset:
             <span class="tooltip">?
               <span class="tooltip-text">
@@ -918,7 +918,7 @@
           </td>
         </tr>
 
-        <tr id="personaOrderRow">
+        <tr id="personaOrderRow" hidden>
           <td><label for="personaOrder">Select Persona Assignment Method:
             <span class="tooltip">?
               <span class="tooltip-text">
@@ -935,7 +935,7 @@
           </td>
         </tr>
 
-        <tr id="personaCacheRow">
+        <tr id="personaCacheRow" hidden>
           <td><label for="personaCacheOptIn">Optimize for Prompt Caching:
             <span class="tooltip">?
               <span class="tooltip-text">
@@ -3592,6 +3592,7 @@ Important rules:
     }
     window.addEventListener("load", updatePredefinedDatasetNote);
     // The browser may restore form fields on reload without firing change events: match the instruction to them
+    window.addEventListener("load", () => { togglePersonaUpload(); togglePersonaOrder(); });
     window.addEventListener("load", syncInstructionPersonaOrder);
     window.addEventListener("load", () => { restoreCostFactors(); updateInputEstimate(); });
 
