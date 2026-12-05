@@ -1024,23 +1024,20 @@ Important rules:
       </div>
 
       <div id="panelIssue" role="tabpanel" aria-labelledby="tabIssue">
-        <p class="community-intro">Found a problem or have a suggestion? Describe it below and press <strong>Send</strong>. It goes
-          straight to the SEDG administrator (no account needed), who will look into it shortly.</p>
+        <p class="community-intro">Found a problem or have a suggestion? Describe it below. It's sent to the SEDG administrator as a
+          GitHub issue, and we'll look into it shortly.</p>
         <div class="community-form" id="issueForm">
           <input type="text" id="issueTitle" maxlength="120" placeholder="Short title (e.g. Generation fails with images on Gemini)" aria-label="Issue title">
           <textarea id="issueDescription" rows="5" maxlength="4000" placeholder="What happened? What did you expect? Steps to reproduce, if you can." aria-label="Issue description"></textarea>
-          <!-- Spam trap: hidden from people, often filled in by bots -->
-          <input type="text" id="issueWebsite" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"
-            style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;">
           <label class="community-check"><input type="checkbox" id="issueIncludeDetails" checked>
             Add technical details (SEDG version, browser, selected model, error on screen). Never your API key or study content.</label>
           <div class="comment-input-actions">
-            <button class="comment-post-btn" type="button" id="issueSendBtn" onclick="submitIssue()">Send</button>
+            <button class="comment-post-btn" type="button" onclick="submitIssue()">Continue on GitHub to submit</button>
           </div>
           <div id="issueStatus" class="note" hidden></div>
         </div>
-        <p class="community-footnote">Reports are filed as public GitHub issues so others with the same problem can follow the fix.
-          Please don't include personal or confidential information.</p>
+        <p class="community-footnote">Submitting needs a free GitHub account. Your issue is public on GitHub so others with the
+          same problem can follow the fix.</p>
       </div>
 
       <div id="panelConversation" role="tabpanel" aria-labelledby="tabConversation" hidden>
@@ -5598,56 +5595,20 @@ Important rules:
       return typeof maskSecrets === "function" ? maskSecrets(details) : details;
     }
 
-    // Sends the report through SEDG's server function (no GitHub account needed). If that isn't available
-    // (not configured yet, offline, local file), falls back to opening a pre-filled GitHub issue.
-    async function submitIssue() {
-      const titleEl = document.getElementById("issueTitle");
-      const descEl = document.getElementById("issueDescription");
+    function submitIssue() {
+      const title = document.getElementById("issueTitle").value.trim();
+      const description = document.getElementById("issueDescription").value.trim();
       const status = document.getElementById("issueStatus");
-      const sendBtn = document.getElementById("issueSendBtn");
-      const title = titleEl.value.trim();
-      const description = descEl.value.trim();
       status.hidden = false;
-      if (title.length < 5) { status.textContent = "Please add a short title (at least 5 characters)."; titleEl.focus(); return; }
-      if (description.length < 10) { status.textContent = "Please describe the issue (a sentence or two is enough)."; descEl.focus(); return; }
-      const details = document.getElementById("issueIncludeDetails").checked ? issueTechnicalDetails() : "";
-      const maskedDescription = typeof maskSecrets === "function" ? maskSecrets(description) : description;
-
-      sendBtn.disabled = true;
-      status.textContent = "Sending…";
-      try {
-        const response = await fetch("/api/report-issue", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ title, description: maskedDescription.slice(0, 4000), details: details.slice(0, 3000),
-                                 website: document.getElementById("issueWebsite")?.value || "" })
-        });
-        const result = await response.json().catch(() => ({}));
-        if (response.ok && result.ok) {
-          titleEl.value = ""; descEl.value = "";
-          status.innerHTML = `<strong>Thank you!</strong> Your issue was sent to the administrator, who will look into it shortly.`
-            + (result.url ? ` <a href="${escapeHTML(result.url)}" target="_blank" rel="noopener">Follow it on GitHub (#${escapeHTML(String(result.number))})</a>` : "");
-          return;
-        }
-        if (response.status === 429) { status.textContent = result.message || "Too many reports from you just now. Please try again later."; return; }
-        if (response.status === 400) { status.textContent = result.message || "Please check the title and description."; return; }
-        throw new Error(result.error || `HTTP ${response.status}`);
-      } catch (_) {
-        openIssueOnGitHub(title, maskedDescription, details);
-      } finally {
-        sendBtn.disabled = false;
-      }
-    }
-
-    function openIssueOnGitHub(title, description, details) {
+      if (title.length < 5) { status.textContent = "Please add a short title (at least 5 characters)."; document.getElementById("issueTitle").focus(); return; }
+      if (description.length < 10) { status.textContent = "Please describe the issue (a sentence or two is enough)."; document.getElementById("issueDescription").focus(); return; }
       let body = `**What happened**\n${description.slice(0, 4000)}\n`;
-      if (details) body += `\n---\n**Technical details** (added by SEDG)\n${details}\n`;
+      if (document.getElementById("issueIncludeDetails").checked) body += `\n---\n**Technical details** (added by SEDG)\n${issueTechnicalDetails()}\n`;
       body += `\n_Submitted from SEDG's "Raise an issue" tab._`;
       const url = `https://github.com/${SEDG_GITHUB_REPO}/issues/new?` + new URLSearchParams({ title: `[SEDG] ${title}`, body, labels: "user report" });
       window.open(url, "_blank", "noopener");
-      document.getElementById("issueStatus").innerHTML = `Direct sending isn't available right now, so GitHub opened in a new tab with your
-        issue filled in. Click <strong>Create</strong> there (a free GitHub account is needed). Once posted, your issue is sent
-        to the administrator, who will look into it shortly.
+      status.innerHTML = `<strong>Almost done:</strong> GitHub opened in a new tab with your issue filled in. Click <strong>Create</strong>
+        there. Once posted, your issue is sent to the administrator, who will look into it shortly.
         <br><a href="${url.replace(/"/g, "&quot;")}" target="_blank" rel="noopener">Didn't open? Continue on GitHub</a>`;
     }
 
