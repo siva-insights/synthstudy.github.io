@@ -832,7 +832,8 @@
           <td><label for="personaSelection">Select Persona Source:
             <span class="tooltip">?
               <span class="tooltip-text">
-                <strong>Default persona:</strong> Uses 2,058 unique human personas from Toubia et al. (2025).<br><br>
+                <strong>Predefined persona:</strong> Uses a published persona dataset you choose: Toubia et al. (2,058 human
+                personas), NVIDIA Nemotron-Personas-USA (1,000,000) or PersonaHub (200,000).<br><br>
                 <strong>Input persona:</strong> Uses personas provided by the user.<br><br>
                 <strong>No persona:</strong> The model answers the survey directly without mimicking a persona.
               </span>
@@ -840,10 +841,32 @@
           </label></td>
           <td>
             <select id="personaSelection" name="personaSelection" onchange="togglePersonaUpload(); togglePersonaOrder(); updateInputEstimate();">
-              <option value="default">Default persona</option>
+              <option value="default">Predefined persona</option>
               <option value="custom">Input persona</option>
               <option value="none">No persona</option>
             </select>
+          </td>
+        </tr>
+
+        <tr id="predefinedDatasetRow">
+          <td><label for="predefinedPersonaDataset">Select Persona Dataset:
+            <span class="tooltip">?
+              <span class="tooltip-text">
+                <strong>Toubia et al. (Twin-2K-500):</strong> 2,058 real survey participants' persona summaries (CC BY 4.0).<br><br>
+                <strong>Nemotron-Personas-USA (NVIDIA):</strong> 1,000,000 synthetic U.S. personas matched to census statistics
+                (CC BY 4.0).<br><br>
+                <strong>PersonaHub (Tencent):</strong> 200,000 short, diverse personas. Licensed CC BY-NC-SA 4.0: non-commercial use only.<br><br>
+                For the larger datasets, SEDG fetches only the personas your study needs, chosen from your random seed.
+              </span>
+            </span>
+          </label></td>
+          <td>
+            <select id="predefinedPersonaDataset" name="predefinedPersonaDataset" onchange="updatePredefinedDatasetNote(); updateInputEstimate();">
+              <option value="toubia">Toubia et al. (2,058 personas)</option>
+              <option value="nemotron">Nemotron-Personas-USA (1,000,000 personas)</option>
+              <option value="personahub">PersonaHub (200,000 personas)</option>
+            </select>
+            <div id="predefinedDatasetNote" class="model-capability-info"></div>
           </td>
         </tr>
 
@@ -864,7 +887,7 @@
           </td>
         </tr>
 
-        <tr id="personaCacheRow" hidden>
+        <tr id="personaCacheRow">
           <td><label for="personaCacheOptIn">Optimize for Prompt Caching:
             <span class="tooltip">?
               <span class="tooltip-text">
@@ -1001,20 +1024,23 @@ Important rules:
       </div>
 
       <div id="panelIssue" role="tabpanel" aria-labelledby="tabIssue">
-        <p class="community-intro">Found a problem or have a suggestion? Describe it below. It's sent to the SEDG administrator as a
-          GitHub issue, and we'll look into it shortly.</p>
+        <p class="community-intro">Found a problem or have a suggestion? Describe it below and press <strong>Send</strong>. It goes
+          straight to the SEDG administrator (no account needed), who will look into it shortly.</p>
         <div class="community-form" id="issueForm">
           <input type="text" id="issueTitle" maxlength="120" placeholder="Short title (e.g. Generation fails with images on Gemini)" aria-label="Issue title">
           <textarea id="issueDescription" rows="5" maxlength="4000" placeholder="What happened? What did you expect? Steps to reproduce, if you can." aria-label="Issue description"></textarea>
+          <!-- Spam trap: hidden from people, often filled in by bots -->
+          <input type="text" id="issueWebsite" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"
+            style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;">
           <label class="community-check"><input type="checkbox" id="issueIncludeDetails" checked>
             Add technical details (SEDG version, browser, selected model, error on screen). Never your API key or study content.</label>
           <div class="comment-input-actions">
-            <button class="comment-post-btn" type="button" onclick="submitIssue()">Continue on GitHub to submit</button>
+            <button class="comment-post-btn" type="button" id="issueSendBtn" onclick="submitIssue()">Send</button>
           </div>
           <div id="issueStatus" class="note" hidden></div>
         </div>
-        <p class="community-footnote">Submitting needs a free GitHub account. Your issue is public on GitHub so others with the
-          same problem can follow the fix.</p>
+        <p class="community-footnote">Reports are filed as public GitHub issues so others with the same problem can follow the fix.
+          Please don't include personal or confidential information.</p>
       </div>
 
       <div id="panelConversation" role="tabpanel" aria-labelledby="tabConversation" hidden>
@@ -2181,8 +2207,12 @@ Important rules:
         }
       }
 
-      // Default: use actual average from _studyDf (loaded at page start) if available
-      const source = _studyDf || _personaPool;
+      // Large predefined datasets: measured average length (persona text as SEDG builds it)
+      const datasetAvg = PREDEFINED_PERSONA_DATASETS[getSelectedPersonaDatasetKey()]?.avgWords;
+      if (datasetAvg) return datasetAvg;
+
+      // Toubia et al.: use actual average from _studyDf (loaded at page start) if available
+      const source = (_studyDfKey?.includes("|toubia|") ? _studyDf : null) || _personaPool;
       if (source && source.length > 0) {
         const total = source.reduce((sum, p) => sum + countWords(p.persona || ""), 0);
         return Math.round(total / source.length);
@@ -2299,7 +2329,10 @@ Important rules:
       if (!personaSelection || !personaOrderRow) return;
       personaOrderRow.hidden = personaSelection.value === "none";
       const personaCacheRow = document.getElementById("personaCacheRow");
-      if (personaCacheRow) personaCacheRow.hidden = personaSelection.value !== "custom";
+      if (personaCacheRow) personaCacheRow.hidden = personaSelection.value === "none";
+      const datasetRow = document.getElementById("predefinedDatasetRow");
+      if (datasetRow) datasetRow.hidden = personaSelection.value !== "default";
+      updatePredefinedDatasetNote();
     }
 
     function updateGenericInstructionNote() {
@@ -2645,12 +2678,11 @@ Important rules:
         .replaceAll("this respondent's perspective", "a participant's perspective");
     }
 
-    // Input persona + cloud model + "Optimize for Prompt Caching" ticked
+    // Any persona source (predefined or input) + cloud model + "Optimize for Prompt Caching" ticked
     function isPersonaCacheModeOn() {
       const isCloud = document.querySelector('input[name="llmProviderType"]:checked')?.value === "cloud";
-      return isCloud
-        && document.getElementById("personaSelection")?.value === "custom"
-        && !!document.getElementById("personaCacheOptIn")?.checked;
+      const persona = document.getElementById("personaSelection")?.value || "default";
+      return isCloud && persona !== "none" && !!document.getElementById("personaCacheOptIn")?.checked;
     }
 
     // Moves the standard "Respondent persona: {persona}" block to the very end of the template, so the
@@ -2724,11 +2756,14 @@ Important rules:
       // If inputs haven't changed, return the same df so View Preview / Download Preview /
       // Generate Responses all work from the exact same set of personas.
       const customFile = document.getElementById("personaSheet")?.files?.[0];
+      const datasetKey = getSelectedPersonaDatasetKey();
       const studyKey = [
         personaSelection,
         personaOrder,
         requestedCount,
-        personaSelection === "custom" ? (customFile ? customFile.name + customFile.size : "") : ""
+        personaSelection === "custom" ? (customFile ? customFile.name + customFile.size : "") : "",
+        personaSelection === "default" ? datasetKey : "",
+        personaSelection === "default" && datasetKey !== "toubia" ? getSeed() : ""
       ].join("|");
 
       if (_studyDf && _studyDfKey === studyKey) return _studyDf;
@@ -2750,8 +2785,12 @@ Important rules:
           ? samplePreviewPersonasSequential(personas, requestedCount)
           : samplePreviewPersonas(personas, requestedCount);
         result = selected.map((persona) => ({ ...persona, includePersona: true }));
+      } else if (datasetKey !== "toubia") {
+        // Large predefined dataset: fetch only the personas this study needs
+        const sampled = await loadSampledPersonas(datasetKey, requestedCount, sequential);
+        result = sampled.map(p => ({ pid: p.pid, persona: p.persona, includePersona: true }));
       } else {
-        // Pool is fetched once; sampling here is in-memory
+        // Toubia et al.: pool is fetched once; sampling here is in-memory
         const pool = await loadDefaultPersonaPool();
         const sampled = sequential
           ? samplePreviewPersonasSequential(pool, requestedCount)
@@ -2836,6 +2875,161 @@ Important rules:
       _personaPoolPromise.catch(() => { _personaPoolPromise = null; });
       return _personaPoolPromise;
     }
+
+    // ── Predefined persona datasets ──────────────────────────────────────────
+    // Toubia et al. is small, so it is loaded whole (loadDefaultPersonaPool above). The large datasets are sampled:
+    // only the personas a study needs are fetched, from positions chosen with the study's seed (reproducible).
+    const PREDEFINED_PERSONA_DATASETS = {
+      toubia: {
+        name: "Toubia et al. (Twin-2K-500)", rows: 2058, license: "CC BY 4.0", avgWords: null,
+        url: "https://huggingface.co/datasets/LLM-Digital-Twin/Twin-2K-500"
+      },
+      nemotron: {
+        name: "Nemotron-Personas-USA (NVIDIA)", rows: 1000000, license: "CC BY 4.0", avgWords: 147,
+        url: "https://huggingface.co/datasets/nvidia/Nemotron-Personas-USA"
+      },
+      personahub: {
+        name: "PersonaHub (Tencent)", rows: 200000, license: "CC BY-NC-SA 4.0 (non-commercial use only)", avgWords: 14,
+        url: "https://huggingface.co/datasets/proj-persona/PersonaHub"
+      }
+    };
+
+    function getSelectedPersonaDatasetKey() {
+      const key = document.getElementById("predefinedPersonaDataset")?.value || "toubia";
+      return PREDEFINED_PERSONA_DATASETS[key] ? key : "toubia";
+    }
+
+    function updatePredefinedDatasetNote() {
+      const note = document.getElementById("predefinedDatasetNote");
+      if (!note) return;
+      const key = getSelectedPersonaDatasetKey();
+      const ds = PREDEFINED_PERSONA_DATASETS[key];
+      note.innerHTML = `${ds.rows.toLocaleString()} personas · ${escapeHTML(ds.license)} · <a href="${ds.url}" target="_blank" rel="noopener">source</a>`;
+      note.className = key === "personahub" ? "model-capability-info text-only" : "model-capability-info";
+    }
+    window.addEventListener("load", updatePredefinedDatasetNote);
+
+    // Retries a few times: Hugging Face's services return occasional transient errors
+    async function fetchWithRetry(url, options = {}, attempts = 3) {
+      let lastError;
+      for (let i = 0; i < attempts; i++) {
+        try {
+          const response = await fetch(url, { ...options, signal: AbortSignal.timeout(30000) });
+          if (response.ok) return response;
+          lastError = new Error(`HTTP ${response.status}`);
+        } catch (error) {
+          lastError = error;
+        }
+        await new Promise(r => setTimeout(r, 800 * (i + 1)));
+      }
+      throw lastError;
+    }
+
+    async function runLimited(tasks, limit = 4) {
+      const results = new Array(tasks.length);
+      let next = 0;
+      await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, async () => {
+        while (next < tasks.length) { const i = next++; results[i] = await tasks[i](); }
+      }));
+      return results;
+    }
+
+    const tidyField = (v) => String(v ?? "").replace(/_/g, " ").replace(/^married present$/, "married").trim();
+
+    // Nemotron: a demographic line + the short persona + cultural background
+    function nemotronPersona(row) {
+      const bits = [
+        row.age ? `${row.age}-year-old` : "", tidyField(row.sex).toLowerCase(), tidyField(row.marital_status),
+        row.education_level ? `education: ${tidyField(row.education_level)}` : "",
+        row.occupation ? `occupation: ${tidyField(row.occupation)}` : "",
+        row.city && row.state ? `lives in ${row.city}, ${row.state}` : ""
+      ].filter(Boolean).join(", ");
+      const head = bits ? bits.charAt(0).toUpperCase() + bits.slice(1) + "." : "";
+      return { pid: String(row.uuid || "").trim(), persona: [head, row.persona, row.cultural_background].filter(Boolean).join(" ").trim() };
+    }
+
+    async function loadNemotronPersonas(count, sequential) {
+      const ds = PREDEFINED_PERSONA_DATASETS.nemotron;
+      const block = sequential ? 100 : (count > 500 ? 50 : 10);
+      const offsets = [];
+      if (sequential) {
+        for (let o = 0; o < count; o += block) offsets.push(o);
+      } else {
+        const rand = mulberry32((getSeed() ^ 0x4e454d4f) >>> 0);
+        const seen = new Set();
+        while (offsets.length * block < count + block) {
+          const o = Math.floor(rand() * ((ds.rows - block) / block)) * block;
+          if (!seen.has(o)) { seen.add(o); offsets.push(o); }
+        }
+      }
+      const pages = await runLimited(offsets.map(offset => async () => {
+        const url = new URL("https://datasets-server.huggingface.co/rows");
+        for (const [k, v] of Object.entries({ dataset: "nvidia/Nemotron-Personas-USA", config: "default", split: "train", offset, length: block })) url.searchParams.set(k, String(v));
+        const data = await (await fetchWithRetry(url.toString())).json();
+        return (data.rows || []).map(r => nemotronPersona(r.row || {})).filter(p => p.pid && p.persona);
+      }));
+      return pages.flat();
+    }
+
+    // PersonaHub: read small slices of the raw JSONL file (one persona per line) at seed-chosen positions.
+    // (Hugging Face's row service can't read most of this dataset.) pid = byte position of the line.
+    const PERSONAHUB_FILE = "https://huggingface.co/datasets/proj-persona/PersonaHub/resolve/main/persona.jsonl";
+    const PERSONAHUB_FILE_BYTES = 21625636;
+    const PERSONAHUB_PER_SLICE = 10;   // personas taken from each 4 KB slice, so a study spreads across the file
+
+    // Complete persona lines in a slice of the file; `start` = byte position of the slice
+    function parsePersonaHubSlice(text, start) {
+      const encoder = new TextEncoder();
+      const lines = text.split("\n");
+      const skipFirst = start !== 0;   // a slice's first line may be cut off
+      let pos = start + (skipFirst ? encoder.encode(lines[0]).length + 1 : 0);
+      const personas = [];
+      for (let i = skipFirst ? 1 : 0; i < lines.length - 1; i++) {   // the last line may be cut off too
+        try {
+          const persona = String(JSON.parse(lines[i]).persona || "").trim();
+          if (persona.split(/\s+/).length >= 3) personas.push({ pid: `personahub@${pos}`, persona });
+        } catch (_) { /* skip malformed line */ }
+        pos += encoder.encode(lines[i]).length + 1;
+      }
+      return personas;
+    }
+
+    async function fetchPersonaHubBytes(start, end) {
+      const response = await fetchWithRetry(PERSONAHUB_FILE, { headers: { Range: `bytes=${start}-${end}` } });
+      return response.text();
+    }
+
+    async function loadPersonaHubPersonas(count, sequential) {
+      if (sequential) {
+        // "In order": one continuous read from the start of the file (about 110 bytes per persona)
+        const end = Math.min(PERSONAHUB_FILE_BYTES - 1, count * 200 + 8192);
+        return parsePersonaHubSlice(await fetchPersonaHubBytes(0, end), 0);
+      }
+      const SLICE = 4096;
+      const rand = mulberry32((getSeed() ^ 0x50484842) >>> 0);
+      const starts = [];
+      const seen = new Set();
+      while (starts.length * PERSONAHUB_PER_SLICE < count + PERSONAHUB_PER_SLICE) {
+        const b = Math.floor(rand() * ((PERSONAHUB_FILE_BYTES - SLICE) / SLICE)) * SLICE;
+        if (!seen.has(b)) { seen.add(b); starts.push(b); }
+      }
+      const slices = await runLimited(starts.map(start => async () =>
+        parsePersonaHubSlice(await fetchPersonaHubBytes(start, start + SLICE - 1), start).slice(0, PERSONAHUB_PER_SLICE)));
+      return slices.flat();
+    }
+
+    // Personas for a large predefined dataset: unique, exactly `count`, shuffled with the seed in random mode
+    async function loadSampledPersonas(key, count, sequential) {
+      const ds = PREDEFINED_PERSONA_DATASETS[key];
+      const raw = key === "nemotron" ? await loadNemotronPersonas(count, sequential) : await loadPersonaHubPersonas(count, sequential);
+      const seen = new Set();
+      const unique = raw.filter(p => !seen.has(p.pid) && seen.add(p.pid));
+      if (unique.length < count) {
+        throw new Error(`Only ${unique.length} of ${count} personas could be loaded from ${ds.name}. Please try again.`);
+      }
+      return sequential ? unique.slice(0, count) : shufflePreviewPersonas(unique).slice(0, count);
+    }
+    // ────────────────────────────────────────────────────────────────────────
 
     // Numeric-first sort mirrors _sort_by_pid() in app.py so preview order matches generation order
     function sortPersonasByPid(personas) {
@@ -3088,6 +3282,12 @@ Important rules:
             else if (key === "Persona Source") {
               config.personaSource = val.includes("No persona") ? "none"
                                    : val.includes("Input persona") ? "custom" : "default";
+              if (config.personaSource === "default") {
+                config.personaDataset = Object.entries(PREDEFINED_PERSONA_DATASETS).find(([, d]) => val.includes(d.name))?.[0] || "toubia";
+              }
+            }
+            else if (key === "Prompt Caching") {
+              config.promptCaching = /^On/.test(val) ? true : /^Off/.test(val) ? false : undefined;
             }
           }
 
@@ -3095,7 +3295,7 @@ Important rules:
           if (type === "h2" && t === "Conditions and Stimuli") {
             config.genericInstruction = genericLines.join("\n").trimEnd();
             state = "conditions";
-          } else if (type === "p") { genericLines.push(t); }
+          } else if (type === "p" && !t.startsWith("Note (SEDG):")) { genericLines.push(t); }
 
         } else if (state === "conditions") {
           if (type === "h2" && t.includes("Questions and Response Scales")) {
@@ -3185,6 +3385,10 @@ Important rules:
       }
 
       const personaSel = document.getElementById("personaSelection");
+      const datasetSel = document.getElementById("predefinedPersonaDataset");
+      if (datasetSel && config.personaDataset) datasetSel.value = config.personaDataset;
+      const cacheBox = document.getElementById("personaCacheOptIn");
+      if (cacheBox && typeof config.promptCaching === "boolean") cacheBox.checked = config.promptCaching;
       if (personaSel) { personaSel.value = config.personaSource || "default"; personaSel.dispatchEvent(new Event("change")); }
 
       document.getElementById("conditionCount").value = config.conditions.length || 1;
@@ -3280,7 +3484,8 @@ Important rules:
       const providerLabel = selectedProvider?.value === "cloud" ? "Proprietary LLM (Cloud)" : "Open LLM (Local Machine)";
       const modelName = getSelectedModelName() || "Not selected";
 
-      let personaLabel = "Default persona (Toubia et al.)";
+      const personaDataset = PREDEFINED_PERSONA_DATASETS[getSelectedPersonaDatasetKey()];
+      let personaLabel = `Predefined persona: ${personaDataset.name} (${personaDataset.rows.toLocaleString()} personas, ${personaDataset.license})`;
 
       if (personaSelection === "none") {
         personaLabel = "No persona";
@@ -3303,11 +3508,17 @@ Important rules:
         new Paragraph({ text: `Samples per Condition: ${sampleCount}` }),
         new Paragraph({ text: `Total Samples: ${totalSamples}` }),
         new Paragraph({ text: `Persona Source: ${personaLabel}` }),
+        new Paragraph({ text: `Prompt Caching: ${personaSelection === "none" ? "Not applicable (no persona)"
+          : document.getElementById("personaCacheOptIn")?.checked ? "On (the respondent persona is placed at the end of each prompt)"
+          : "Off (original prompt order)"}` }),
         new Paragraph({ text: `Number of Images: ${imageCount}` }),
         new Paragraph({ text: `Reasoning Effort: ${getSelectedReasoningEffortLabel() || "Not applicable (local model)"}` }),
 
         new Paragraph({ text: "Generic Instruction for LLM Input", heading: HeadingLevel.HEADING_2 }),
         new Paragraph({ text: genericInstruction }),
+        ...(personaSelection !== "none" && document.getElementById("personaCacheOptIn")?.checked ? [new Paragraph({
+          text: "Note (SEDG): with prompt caching on, SEDG moves the \"Respondent persona\" block to the end of each prompt when sending it to cloud models. The exact prompts are in the output's \"prompt\" column."
+        })] : []),
 
         new Paragraph({ text: "Conditions and Stimuli", heading: HeadingLevel.HEADING_2 })
       ];
@@ -3672,8 +3883,7 @@ Important rules:
       if (personaSelection === "default") {
         try {
           const totalSampleCount = conditionCount * sampleCount;
-          const cacheHit = _studyDf && _studyDfKey === [personaSelection, document.getElementById("personaOrder")?.value || "random", totalSampleCount, ""].join("|");
-          addLog(`getPreviewPersonas(${totalSampleCount}) — cache ${cacheHit ? "HIT (instant)" : "MISS (will fetch from HuggingFace)"}`);
+          addLog(`getPreviewPersonas(${totalSampleCount}) — predefined dataset: ${getSelectedPersonaDatasetKey()}`);
           const fetched = await getPreviewPersonas(totalSampleCount);
           addLog(`Personas ready: ${fetched.length} personas`);
           customPersonas = fetched.map(p => ({ pid: p.pid, persona: p.persona }));
@@ -5212,7 +5422,7 @@ Important rules:
       // Prompt caching: no persona (every row of a condition sends the identical prompt), or Input persona with
       // "Optimize for Prompt Caching" ticked (persona moved to the end; rows were built with that order above)
       const personaSelection = document.getElementById("personaSelection")?.value || "default";
-      const personaCacheOn = personaSelection === "custom" && isPersonaCacheModeOn();
+      const personaCacheOn = personaSelection !== "none" && isPersonaCacheModeOn();
       const promptCacheOn = personaSelection === "none" || personaCacheOn;
       let promptCounts = null;
       if (personaCacheOn) {
@@ -5222,7 +5432,7 @@ Important rules:
       }
       const cacheCtx = promptCacheOn ? { runId: Date.now().toString(36), personaAtEnd: personaCacheOn, promptCounts } : null;
       const cacheNote = personaCacheOn
-        ? "<br>Prompt caching is on (input persona): the persona is placed at the end of each prompt so the shared part is cached per condition, and repeated personas reuse their full cached prompt."
+        ? "<br>Prompt caching is on: the persona is placed at the end of each prompt so the shared part is cached per condition, and repeated personas reuse their full cached prompt."
         : promptCacheOn
           ? "<br>Prompt caching is on (no persona): one conversation per condition runs first to cache that condition's prompt."
           : "";
@@ -5264,7 +5474,7 @@ Important rules:
 
       cloudGenerationRows = rows;
       cloudGenerationColumns = [...getPreviewOutputColumns(questionNumbers), ...TOKEN_USAGE_COLUMNS];
-      cloudGenerationUsageTotals = { ...usageTotals, promptCache: personaCacheOn ? "on (input persona at end)" : promptCacheOn ? "on (no persona)" : "off" };
+      cloudGenerationUsageTotals = { ...usageTotals, promptCache: personaCacheOn ? "on (persona at end)" : promptCacheOn ? "on (no persona)" : "off" };
       cloudGenerationTimestamp = formatTimestampForFilename();
 
       await incrementSiteMetricBy("synthetic_responses_generated", totalSamples);
@@ -5289,7 +5499,7 @@ Important rules:
             · ${usageTotals.output.toLocaleString()} output
             ${usageTotals.cost != null ? ` · cost $${usageTotals.cost.toFixed(4)}` : ""}
             ${usageTotals.cacheDiscount != null ? ` · saved by cache $${usageTotals.cacheDiscount.toFixed(4)}` : ""}
-            · prompt caching ${personaCacheOn ? "on (input persona at end)" : promptCacheOn ? "on (no persona)" : "off"}
+            · prompt caching ${personaCacheOn ? "on (persona at end)" : promptCacheOn ? "on (no persona)" : "off"}
           </p>
           <button type="button" onclick="downloadCloudGenerationResults()">Download Responses</button>
         </div>
@@ -5388,20 +5598,56 @@ Important rules:
       return typeof maskSecrets === "function" ? maskSecrets(details) : details;
     }
 
-    function submitIssue() {
-      const title = document.getElementById("issueTitle").value.trim();
-      const description = document.getElementById("issueDescription").value.trim();
+    // Sends the report through SEDG's server function (no GitHub account needed). If that isn't available
+    // (not configured yet, offline, local file), falls back to opening a pre-filled GitHub issue.
+    async function submitIssue() {
+      const titleEl = document.getElementById("issueTitle");
+      const descEl = document.getElementById("issueDescription");
       const status = document.getElementById("issueStatus");
+      const sendBtn = document.getElementById("issueSendBtn");
+      const title = titleEl.value.trim();
+      const description = descEl.value.trim();
       status.hidden = false;
-      if (title.length < 5) { status.textContent = "Please add a short title (at least 5 characters)."; document.getElementById("issueTitle").focus(); return; }
-      if (description.length < 10) { status.textContent = "Please describe the issue (a sentence or two is enough)."; document.getElementById("issueDescription").focus(); return; }
+      if (title.length < 5) { status.textContent = "Please add a short title (at least 5 characters)."; titleEl.focus(); return; }
+      if (description.length < 10) { status.textContent = "Please describe the issue (a sentence or two is enough)."; descEl.focus(); return; }
+      const details = document.getElementById("issueIncludeDetails").checked ? issueTechnicalDetails() : "";
+      const maskedDescription = typeof maskSecrets === "function" ? maskSecrets(description) : description;
+
+      sendBtn.disabled = true;
+      status.textContent = "Sending…";
+      try {
+        const response = await fetch("/api/report-issue", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title, description: maskedDescription.slice(0, 4000), details: details.slice(0, 3000),
+                                 website: document.getElementById("issueWebsite")?.value || "" })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (response.ok && result.ok) {
+          titleEl.value = ""; descEl.value = "";
+          status.innerHTML = `<strong>Thank you!</strong> Your issue was sent to the administrator, who will look into it shortly.`
+            + (result.url ? ` <a href="${escapeHTML(result.url)}" target="_blank" rel="noopener">Follow it on GitHub (#${escapeHTML(String(result.number))})</a>` : "");
+          return;
+        }
+        if (response.status === 429) { status.textContent = result.message || "Too many reports from you just now. Please try again later."; return; }
+        if (response.status === 400) { status.textContent = result.message || "Please check the title and description."; return; }
+        throw new Error(result.error || `HTTP ${response.status}`);
+      } catch (_) {
+        openIssueOnGitHub(title, maskedDescription, details);
+      } finally {
+        sendBtn.disabled = false;
+      }
+    }
+
+    function openIssueOnGitHub(title, description, details) {
       let body = `**What happened**\n${description.slice(0, 4000)}\n`;
-      if (document.getElementById("issueIncludeDetails").checked) body += `\n---\n**Technical details** (added by SEDG)\n${issueTechnicalDetails()}\n`;
+      if (details) body += `\n---\n**Technical details** (added by SEDG)\n${details}\n`;
       body += `\n_Submitted from SEDG's "Raise an issue" tab._`;
       const url = `https://github.com/${SEDG_GITHUB_REPO}/issues/new?` + new URLSearchParams({ title: `[SEDG] ${title}`, body, labels: "user report" });
       window.open(url, "_blank", "noopener");
-      status.innerHTML = `<strong>Almost done:</strong> GitHub opened in a new tab with your issue filled in. Click <strong>Create</strong>
-        there. Once posted, your issue is sent to the administrator, who will look into it shortly.
+      document.getElementById("issueStatus").innerHTML = `Direct sending isn't available right now, so GitHub opened in a new tab with your
+        issue filled in. Click <strong>Create</strong> there (a free GitHub account is needed). Once posted, your issue is sent
+        to the administrator, who will look into it shortly.
         <br><a href="${url.replace(/"/g, "&quot;")}" target="_blank" rel="noopener">Didn't open? Continue on GitHub</a>`;
     }
 
@@ -5645,10 +5891,12 @@ APP LAYOUT (top to bottom)
      model (or "Other Model" and type the exact model id). The note under the model says if it accepts images.
    - "Select reasoning effort level" (cloud): only the selected model's levels are listed; "Default (X)" sends nothing.
      Non-reasoning models show "Not available". If a model rejects a level, generation continues at its default.
-2. Study Setup: study name, number of conditions, samples per condition, persona source (Default persona =
-   Toubia et al. Twin-2K personas from Hugging Face; Input persona = upload your own Excel sheet; No persona),
+2. Study Setup: study name, number of conditions, samples per condition, persona source (Predefined persona = a
+   published dataset: Toubia et al. Twin-2K-500 (2,058), NVIDIA Nemotron-Personas-USA (1,000,000) or PersonaHub
+   (200,000, non-commercial license); Input persona = upload your own Excel sheet; No persona),
    persona assignment (random / in order), temperature (OpenAI reasoning models such as GPT-5.x need temperature 1),
-   "Optimize for Prompt Caching" (Input persona + cloud: moves the persona to the end of the prompt to cut cost).
+   "Optimize for Prompt Caching" (on by default for any persona source with a cloud model: moves the persona to the
+   end of the prompt so the shared part is cached, cutting input cost).
    "Load Study Config" restores a study from a "Download Study Info" Word file, including images.
 3. Conditions: a name and stimuli text per condition. Put {Q1}, {Q2}… where each question should appear and
    {Image1}, {Image2}… where uploaded images go. "No. of Images" + "Upload Image N" add shared images.
