@@ -860,13 +860,15 @@
         </tr>
 
         <tr>
-          <td><label for="pilotRunToggle">Pilot run:</label></td>
-          <td>
-            <label style="font-weight:normal;display:inline;">
-              <input type="checkbox" id="pilotRunToggle" style="width:auto;display:inline;" onchange="updateTotalSamples(); updateInputEstimate();">
-              Pilot run (quick, cheap — caps to 5 responses per condition)
-            </label>
-          </td>
+          <td><label for="pilotRunToggle">Pilot run:
+            <span class="tooltip">?
+              <span class="tooltip-text">
+                A quick, cheap test run: generates at most 5 responses per condition, whatever the number of samples above.
+                Untick it for the full study.
+              </span>
+            </span>
+          </label></td>
+          <td><input type="checkbox" id="pilotRunToggle" style="width:auto;display:inline;" onchange="updateTotalSamples(); updateInputEstimate();"></td>
         </tr>
 
         <tr>
