@@ -103,11 +103,18 @@ def display_name(m):
 def model_info(m):
     pricing = m.get("pricing") or {}
     per_million = lambda v: round(float(v or 0) * 1_000_000, 4)
-    return {
-        "capability": "multimodal" if "image" in ((m.get("architecture") or {}).get("input_modalities") or []) else "text",
+    inputs = (m.get("architecture") or {}).get("input_modalities") or []
+    info = {
+        "capability": "multimodal" if "image" in inputs else "text",
         "in": per_million(pricing.get("prompt")),
         "out": per_million(pricing.get("completion")),
     }
+    # SEDG only sends {AudioN} / {VideoN} files to models that list these inputs
+    if "audio" in inputs:
+        info["audio"] = True
+    if "video" in inputs:
+        info["video"] = True
+    return info
 
 
 def replace_block(text, start_marker, end_marker, new_inner):
