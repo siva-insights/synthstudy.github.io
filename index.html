@@ -854,7 +854,7 @@
               <span class="tooltip-text">
                 <strong>Toubia et al. (Twin-2K-500):</strong> 2,058 real survey participants' persona summaries (CC BY 4.0).<br><br>
                 <strong>Nemotron-Personas-USA (NVIDIA):</strong> 1,000,000 synthetic U.S. personas matched to census statistics
-                (CC BY 4.0).<br><br>
+                (CC BY 4.0). SEDG uses adults (18+) only.<br><br>
                 <strong>PersonaHub (Tencent):</strong> 200,000 short, diverse personas. Licensed CC BY-NC-SA 4.0: non-commercial use only.<br><br>
                 For the larger datasets, SEDG fetches only the personas your study needs, chosen from your random seed.
               </span>
@@ -863,7 +863,7 @@
           <td>
             <select id="predefinedPersonaDataset" name="predefinedPersonaDataset" onchange="updatePredefinedDatasetNote(); updateInputEstimate();">
               <option value="toubia">Toubia et al. (2,058 personas)</option>
-              <option value="nemotron">Nemotron-Personas-USA (1,000,000 personas)</option>
+              <option value="nemotron">Nemotron-Personas-USA (adults 18+, from 1,000,000 personas)</option>
               <option value="personahub">PersonaHub (200,000 personas)</option>
             </select>
             <div id="predefinedDatasetNote" class="model-capability-info"></div>
@@ -2882,7 +2882,7 @@ Important rules:
         url: "https://huggingface.co/datasets/LLM-Digital-Twin/Twin-2K-500"
       },
       nemotron: {
-        name: "Nemotron-Personas-USA (NVIDIA)", rows: 1000000, license: "CC BY 4.0", avgWords: 147,
+        name: "Nemotron-Personas-USA (NVIDIA, adults 18+)", rows: 1000000, license: "CC BY 4.0", avgWords: 147,
         url: "https://huggingface.co/datasets/nvidia/Nemotron-Personas-USA"
       },
       personahub: {
@@ -2901,13 +2901,14 @@ Important rules:
       if (!note) return;
       const key = getSelectedPersonaDatasetKey();
       const ds = PREDEFINED_PERSONA_DATASETS[key];
-      note.innerHTML = `${ds.rows.toLocaleString()} personas · ${escapeHTML(ds.license)} · <a href="${ds.url}" target="_blank" rel="noopener">source</a>`;
+      note.innerHTML = `${ds.rows.toLocaleString()} personas${key === "nemotron" ? " (adults 18+ used)" : ""} · ${escapeHTML(ds.license)} · <a href="${ds.url}" target="_blank" rel="noopener">source</a>`;
       note.className = key === "personahub" ? "model-capability-info text-only" : "model-capability-info";
     }
     window.addEventListener("load", updatePredefinedDatasetNote);
 
-    // Retries a few times: Hugging Face's services return occasional transient errors
-    async function fetchWithRetry(url, options = {}, attempts = 3) {
+    // Retries with growing waits: Hugging Face's services return occasional transient errors and rate limits
+    // (rate-limit replies carry no CORS header, so the browser only sees a network error)
+    async function fetchWithRetry(url, options = {}, attempts = 4) {
       let lastError;
       for (let i = 0; i < attempts; i++) {
         try {
@@ -2917,7 +2918,7 @@ Important rules:
         } catch (error) {
           lastError = error;
         }
-        await new Promise(r => setTimeout(r, 800 * (i + 1)));
+        if (i < attempts - 1) await new Promise(r => setTimeout(r, [1000, 3000, 7000][i] || 7000));
       }
       throw lastError;
     }
@@ -2947,14 +2948,15 @@ Important rules:
 
     async function loadNemotronPersonas(count, sequential) {
       const ds = PREDEFINED_PERSONA_DATASETS.nemotron;
-      const block = sequential ? 100 : (count > 500 ? 50 : 10);
+      const block = sequential ? 100 : (count > 500 ? 50 : 20);
+      const needRows = Math.ceil((count + block) / 0.7);   // ~25% of rows are under 18 and are skipped
       const offsets = [];
       if (sequential) {
-        for (let o = 0; o < count; o += block) offsets.push(o);
+        for (let o = 0; o < needRows; o += block) offsets.push(o);
       } else {
         const rand = mulberry32((getSeed() ^ 0x4e454d4f) >>> 0);
         const seen = new Set();
-        while (offsets.length * block < count + block) {
+        while (offsets.length * block < needRows) {
           const o = Math.floor(rand() * ((ds.rows - block) / block)) * block;
           if (!seen.has(o)) { seen.add(o); offsets.push(o); }
         }
@@ -2963,7 +2965,8 @@ Important rules:
         const url = new URL("https://datasets-server.huggingface.co/rows");
         for (const [k, v] of Object.entries({ dataset: "nvidia/Nemotron-Personas-USA", config: "default", split: "train", offset, length: block })) url.searchParams.set(k, String(v));
         const data = await (await fetchWithRetry(url.toString())).json();
-        return (data.rows || []).map(r => nemotronPersona(r.row || {})).filter(p => p.pid && p.persona);
+        return (data.rows || []).filter(r => Number(r.row?.age) >= 18)   // adults only
+          .map(r => nemotronPersona(r.row || {})).filter(p => p.pid && p.persona);
       }));
       return pages.flat();
     }
@@ -3018,7 +3021,12 @@ Important rules:
     // Personas for a large predefined dataset: unique, exactly `count`, shuffled with the seed in random mode
     async function loadSampledPersonas(key, count, sequential) {
       const ds = PREDEFINED_PERSONA_DATASETS[key];
-      const raw = key === "nemotron" ? await loadNemotronPersonas(count, sequential) : await loadPersonaHubPersonas(count, sequential);
+      let raw;
+      try {
+        raw = key === "nemotron" ? await loadNemotronPersonas(count, sequential) : await loadPersonaHubPersonas(count, sequential);
+      } catch (_) {
+        throw new Error(`Couldn't load personas from ${ds.name} right now (Hugging Face may be busy). Please try again in a minute, or choose another dataset.`);
+      }
       const seen = new Set();
       const unique = raw.filter(p => !seen.has(p.pid) && seen.add(p.pid));
       if (unique.length < count) {
