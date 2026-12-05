@@ -27,6 +27,16 @@
     .section { margin-top: 25px; padding: 20px; background: #eef4ff; border-left: 5px solid #2563eb; border-radius: 8px; }
     .condition-card, .question-card { margin-top: 16px; padding: 15px; background: white; border: 1px solid #dbeafe; border-radius: 8px; }
     .note { margin-top: 8px; font-size: 14px; color: #475569; background: #f8fafc; padding: 10px; border-radius: 8px; }
+    /* Generic Instruction: prompt-caching explanation and warning */
+    .instruction-cache-info, .instruction-cache-warning { margin-top: 8px; padding: 8px 10px; border-radius: 6px; font-size: 13px; line-height: 1.45; }
+    .instruction-cache-info { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }
+    .instruction-cache-warning { background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; }
+
+    /* Audio/video re-upload hint after loading a Study Info file */
+    .media-restore-note { margin: 4px 0 0; font-size: 13px; color: #475569; }
+    .media-restore-note.ok { color: #15803d; }
+    .media-restore-note.warn { color: #b45309; }
+
     /* Model capability indicator styles */
     .model-capability-info { margin-top: 5px; font-size: 13px; min-height: 18px; }
     .model-capability-info.text-only { color: #64748b; }
@@ -598,7 +608,7 @@
         Select the language model for response generation:
         <span class="tooltip">?
           <span class="tooltip-text">
-            If you manually enter a model name, make sure it is spelled exactly as required by the provider. For example, GPT40 is incorrect; GPT-4o is correct. If your study includes images in the stimuli, select a model that supports image input.
+            If you manually enter a model name, make sure it is spelled exactly as required by the provider. For example, GPT40 is incorrect; GPT-4o is correct. If your study includes images, audio or video in the stimuli, select a model that supports that kind of input (the note under the model menu says which).
           </span>
         </span>
       </label>
@@ -642,7 +652,7 @@
         <label for="openAiApiKey">Enter OpenAI API key:</label>
         <input type="password" id="openAiApiKey" name="openAiApiKey" placeholder="Enter OpenAI API key">
 
-        <label for="openAiModelChoice">Select OpenAI model: <span class="tooltip">?<span class="tooltip-text">If you manually enter a model name, make sure it is spelled exactly as required by the provider. For example, GPT40 is incorrect; GPT-4o is correct. If your study includes images in the stimuli, select a model that supports image input.</span></span></label>
+        <label for="openAiModelChoice">Select OpenAI model: <span class="tooltip">?<span class="tooltip-text">If you manually enter a model name, make sure it is spelled exactly as required by the provider. For example, GPT40 is incorrect; GPT-4o is correct. If your study includes images, audio or video in the stimuli, select a model that supports that kind of input (the note under the model menu says which).</span></span></label>
         <select id="openAiModelChoice" name="openAiModelChoice" onchange="toggleOtherModelInput('openAiModelChoice'); updateInputEstimate(); updateModelCapabilityDisplay('openAiModelChoice');">
           <option value="">Select a model</option>
           <option value="gpt-5.5">GPT-5.5</option>
@@ -661,7 +671,7 @@
         <label for="geminiApiKey">Enter Google Gemini API key:</label>
         <input type="password" id="geminiApiKey" name="geminiApiKey" placeholder="Enter Google Gemini API key">
 
-        <label for="geminiModelChoice">Select Google Gemini model: <span class="tooltip">?<span class="tooltip-text">If you manually enter a model name, make sure it is spelled exactly as required by the provider. For example, GPT40 is incorrect; GPT-4o is correct. If your study includes images in the stimuli, select a model that supports image input.</span></span></label>
+        <label for="geminiModelChoice">Select Google Gemini model: <span class="tooltip">?<span class="tooltip-text">If you manually enter a model name, make sure it is spelled exactly as required by the provider. For example, GPT40 is incorrect; GPT-4o is correct. If your study includes images, audio or video in the stimuli, select a model that supports that kind of input (the note under the model menu says which).</span></span></label>
         <select id="geminiModelChoice" name="geminiModelChoice" onchange="toggleOtherModelInput('geminiModelChoice'); updateInputEstimate(); updateModelCapabilityDisplay('geminiModelChoice');">
           <option value="">Select a model</option>
           <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
@@ -677,7 +687,7 @@
         <label for="claudeApiKey">Enter Anthropic Claude API key:</label>
         <input type="password" id="claudeApiKey" name="claudeApiKey" placeholder="Enter Anthropic Claude API key">
 
-        <label for="claudeModelChoice">Select Anthropic Claude model: <span class="tooltip">?<span class="tooltip-text">If you manually enter a model name, make sure it is spelled exactly as required by the provider. For example, GPT40 is incorrect; GPT-4o is correct. If your study includes images in the stimuli, select a model that supports image input.</span></span></label>
+        <label for="claudeModelChoice">Select Anthropic Claude model: <span class="tooltip">?<span class="tooltip-text">If you manually enter a model name, make sure it is spelled exactly as required by the provider. For example, GPT40 is incorrect; GPT-4o is correct. If your study includes images, audio or video in the stimuli, select a model that supports that kind of input (the note under the model menu says which).</span></span></label>
         <select id="claudeModelChoice" name="claudeModelChoice" onchange="toggleOtherModelInput('claudeModelChoice'); updateInputEstimate(); updateModelCapabilityDisplay('claudeModelChoice');">
           <option value="">Select a model</option>
           <option value="claude-opus-4-5">Claude Opus 4.5</option>
@@ -694,7 +704,7 @@
         <label for="openRouterApiKey">Enter OpenRouter API key:</label>
         <input type="password" id="openRouterApiKey" name="openRouterApiKey" placeholder="Enter OpenRouter API key">
 
-        <label for="openRouterModelChoice">Select OpenRouter model: <span class="tooltip">?<span class="tooltip-text">If you manually enter a model name, make sure it is spelled exactly as required by the provider. For example, GPT40 is incorrect; GPT-4o is correct. If your study includes images in the stimuli, select a model that supports image input.</span></span></label>
+        <label for="openRouterModelChoice">Select OpenRouter model: <span class="tooltip">?<span class="tooltip-text">If you manually enter a model name, make sure it is spelled exactly as required by the provider. For example, GPT40 is incorrect; GPT-4o is correct. If your study includes images, audio or video in the stimuli, select a model that supports that kind of input (the note under the model menu says which).</span></span></label>
         <select id="openRouterModelChoice" name="openRouterModelChoice" onchange="toggleOtherModelInput('openRouterModelChoice'); updateInputEstimate(); updateModelCapabilityDisplay('openRouterModelChoice');">
           <option value="">Select a model</option>
           <!-- OPENROUTER_MODELS:START (generated by scripts/refresh_openrouter_models.py; edit that script, not this block) -->
@@ -786,7 +796,7 @@
           </button>
           <span class="tooltip" style="font-size:13px;color:#64748b;cursor:help;">?
             <span class="tooltip-text" style="min-width:220px;">
-              Upload a <strong>Download Study Info</strong> (.docx) file to restore all study fields automatically, including uploaded images. Condition codes, persona order, and stimuli assignment will reset to defaults.
+              Upload a <strong>Download Study Info</strong> (.docx) file to restore all study fields automatically, including uploaded images (audio and video files need to be uploaded again). Condition codes, persona order, and stimuli assignment will reset to defaults.
             </span>
           </span>
           <input type="file" id="studyInfoUploadInput" accept=".docx" style="display:none"
@@ -894,12 +904,12 @@
                 <strong>Cloud models only.</strong> Moves the respondent persona to the end of each prompt, so everything before it
                 (instructions, study materials, questions) is identical for every respondent in a condition and can be cached by the
                 provider. Repeated personas within a condition reuse the full cached prompt. This lowers input cost.<br><br>
-                This changes the order in which the model reads the prompt. Caching only applies when that shared part is about
-                1,024 tokens (roughly 750 words) or more.
+                This changes the order in which the model reads the prompt; the "Generic Instruction for LLM Input" box below
+                shows the exact order. Caching only applies when that shared part is about 1,024 tokens (roughly 750 words) or more.
               </span>
             </span>
           </label></td>
-          <td><input type="checkbox" id="personaCacheOptIn" name="personaCacheOptIn" checked></td>
+          <td><input type="checkbox" id="personaCacheOptIn" name="personaCacheOptIn" checked onchange="syncInstructionPersonaOrder(); updateInputEstimate();"></td>
         </tr>
 
         <tr>
@@ -955,7 +965,7 @@
         <b>{persona}</b>, <b>{embedded_stimuli}</b>, and <b>{answer_template}</b> unchanged.
         <b>{embedded_stimuli}</b> represents the study stimuli with survey questions and images inserted in the intended places.
       </div>
-      <textarea id="genericInstruction" name="genericInstruction" rows="20">You are simulating one synthetic survey respondent.
+      <textarea id="genericInstruction" name="genericInstruction" rows="20" oninput="renderGenericInstructionNote()">You are simulating one synthetic survey respondent.
 
 Your task:
 1. Read the respondent persona.
@@ -1278,6 +1288,8 @@ Important rules:
       }
 
       toggleCloudProviderSettings();
+      // Caching (and so the persona's place in the instruction) applies to cloud models only
+      syncInstructionPersonaOrder();
     }
 
     function toggleCloudProviderSettings() {
@@ -1761,6 +1773,25 @@ Important rules:
         }
       }
 
+      // Same two checks for {AudioN} and {VideoN}
+      for (const kind of ["audio", "video"]) {
+        const label = MEDIA_KINDS[kind].label;
+        const referenced = new Set();
+        for (const text of allStimuli) {
+          for (const m of text.matchAll(new RegExp(`\\{${label}(\\d+)\\}`, "g"))) referenced.add(parseInt(m[1]));
+        }
+        for (const n of referenced) {
+          if (!getMediaFile(kind, n)) {
+            errors.push(`{${label}${n}} is referenced in a condition's stimuli but ${label} ${n} has not been uploaded.`);
+          }
+        }
+        for (let n = 1; n <= getMediaCount(kind); n++) {
+          if (getMediaFile(kind, n) && !referenced.has(n)) {
+            errors.push(`${label} ${n} has been uploaded but {${label}${n}} is not referenced in any condition's stimuli.`);
+          }
+        }
+      }
+
       return errors;
     }
     
@@ -2065,12 +2096,12 @@ Important rules:
       "deepseek/deepseek-v4-flash": {"capability": "text", "in": 0.09, "out": 0.18},
       "deepseek/deepseek-v4-pro": {"capability": "text", "in": 0.7775, "out": 1.571},
       "deepseek/deepseek-v4.1-flash": {"capability": "multimodal", "in": 0.0503, "out": 0.48},
-      "google/gemini-4-argon": {"capability": "multimodal", "in": 4.0, "out": 20.0},
-      "google/gemini-4-carbon": {"capability": "multimodal", "in": 4.0, "out": 20.0},
-      "google/gemini-4-hydrogen": {"capability": "multimodal", "in": 1.5, "out": 7.5},
-      "google/gemini-4-neon": {"capability": "multimodal", "in": 3.0, "out": 15.0},
-      "google/gemma-4-26b-a4b-it:free": {"capability": "multimodal", "in": 0.0, "out": 0.0},
-      "google/gemma-4-31b-it:free": {"capability": "multimodal", "in": 0.0, "out": 0.0},
+      "google/gemini-4-argon": {"capability": "multimodal", "in": 4.0, "out": 20.0, "audio": true, "video": true},
+      "google/gemini-4-carbon": {"capability": "multimodal", "in": 4.0, "out": 20.0, "audio": true, "video": true},
+      "google/gemini-4-hydrogen": {"capability": "multimodal", "in": 1.5, "out": 7.5, "audio": true, "video": true},
+      "google/gemini-4-neon": {"capability": "multimodal", "in": 3.0, "out": 15.0, "audio": true, "video": true},
+      "google/gemma-4-26b-a4b-it:free": {"capability": "multimodal", "in": 0.0, "out": 0.0, "video": true},
+      "google/gemma-4-31b-it:free": {"capability": "multimodal", "in": 0.0, "out": 0.0, "video": true},
       "meta-llama/llama-3.3-70b-instruct": {"capability": "text", "in": 0.59, "out": 0.79},
       "meta-llama/llama-4-maverick": {"capability": "multimodal", "in": 0.35, "out": 1.0},
       "meta-llama/llama-4-scout": {"capability": "multimodal", "in": 0.1, "out": 0.3},
@@ -2078,21 +2109,21 @@ Important rules:
       "mistralai/mistral-large-4-0": {"capability": "multimodal", "in": 0.7, "out": 2.1},
       "mistralai/mistral-medium-3-5": {"capability": "multimodal", "in": 1.5, "out": 7.5},
       "mistralai/pixtral-large-2502": {"capability": "multimodal", "in": 2.0, "out": 6.0},
-      "moonshotai/kimi-k3": {"capability": "multimodal", "in": 0.192, "out": 16.0},
-      "moonshotai/kimi-k3.1-pro": {"capability": "multimodal", "in": 0.253, "out": 8.8},
+      "moonshotai/kimi-k3": {"capability": "multimodal", "in": 0.192, "out": 16.0, "video": true},
+      "moonshotai/kimi-k3.1-pro": {"capability": "multimodal", "in": 0.253, "out": 8.8, "video": true},
       "nvidia/nemotron-3-ultra-550b-a55b:free": {"capability": "text", "in": 0.0, "out": 0.0},
       "nvidia/nemotron-3.5-lightning:free": {"capability": "text", "in": 0.0, "out": 0.0},
-      "nvidia/nemotron-3.5-super-vl:free": {"capability": "multimodal", "in": 0.0, "out": 0.0},
+      "nvidia/nemotron-3.5-super-vl:free": {"capability": "multimodal", "in": 0.0, "out": 0.0, "video": true},
       "openai/gpt-6.1-sol": {"capability": "multimodal", "in": 2.0, "out": 10.0},
       "openai/gpt-6.1-terra": {"capability": "multimodal", "in": 1.0, "out": 5.0},
       "openai/gpt-6.2-astra": {"capability": "multimodal", "in": 8.0, "out": 40.0},
       "openai/gpt-6.2-sol": {"capability": "multimodal", "in": 2.0, "out": 10.0},
-      "qwen/qwen4-35b-a3b": {"capability": "multimodal", "in": 0.06, "out": 0.36},
-      "qwen/qwen4-max": {"capability": "multimodal", "in": 1.425, "out": 4.275},
+      "qwen/qwen4-35b-a3b": {"capability": "multimodal", "in": 0.06, "out": 0.36, "video": true},
+      "qwen/qwen4-max": {"capability": "multimodal", "in": 1.425, "out": 4.275, "video": true},
       "x-ai/grok-4.6": {"capability": "multimodal", "in": 2.0, "out": 6.0},
       "x-ai/grok-4.7": {"capability": "multimodal", "in": 2.0, "out": 6.0},
       "z-ai/glm-5.3-prime": {"capability": "text", "in": 1.68, "out": 5.28},
-      "z-ai/glm-5.4": {"capability": "multimodal", "in": 1.4, "out": 4.4}
+      "z-ai/glm-5.4": {"capability": "multimodal", "in": 1.4, "out": 4.4, "video": true}
     };
     // OPENROUTER_MODEL_INFO:END
 
@@ -2338,22 +2369,55 @@ Important rules:
       if (!note) return;
       const noPersona = document.getElementById("personaSelection")?.value === "none";
       if (noPersona) {
-        note.innerHTML = `This default instruction is used to guide the LLM response format. Update it only if needed, and keep
-        <b>{embedded_stimuli}</b>, and <b>{answer_template}</b> unchanged.
-        <b>{embedded_stimuli}</b> represents the study stimuli with survey questions and images inserted in the intended places.`;
         if (textarea && _withPersonaInstruction === null) {
           _withPersonaInstruction = textarea.value;
           textarea.value = sanitizeNoPersonaInstruction(_withPersonaInstruction);
         }
       } else {
-        note.innerHTML = `This default instruction is used to guide the LLM response format. Update it only if needed, and keep
-        <b>{persona}</b>, <b>{embedded_stimuli}</b>, and <b>{answer_template}</b> unchanged.
-        <b>{embedded_stimuli}</b> represents the study stimuli with survey questions and images inserted in the intended places.`;
         if (textarea && _withPersonaInstruction !== null) {
           textarea.value = _withPersonaInstruction;
           _withPersonaInstruction = null;
         }
       }
+      syncInstructionPersonaOrder();
+    }
+
+    // The instruction box always shows the exact order sent to the model: with prompt caching on, the
+    // "Respondent persona" block sits at the end (see movePersonaToEnd); otherwise it sits before the study materials.
+    function syncInstructionPersonaOrder() {
+      const textarea = document.getElementById("genericInstruction");
+      if (textarea && document.getElementById("personaSelection")?.value !== "none") {
+        const next = isPersonaCacheModeOn() ? movePersonaToEnd(textarea.value) : movePersonaToStart(textarea.value);
+        if (next !== textarea.value) textarea.value = next;
+      }
+      renderGenericInstructionNote();
+    }
+
+    function isPersonaAtEnd(promptTemplate) {
+      return /\{persona\}\s*$/.test(promptTemplate || "");
+    }
+
+    // Also runs while the user types, so the caching warning appears as soon as {persona} leaves the end
+    function renderGenericInstructionNote() {
+      const note = document.getElementById("genericInstructionNote");
+      if (!note) return;
+      const noPersona = document.getElementById("personaSelection")?.value === "none";
+      const kept = noPersona ? "<b>{embedded_stimuli}</b>, and <b>{answer_template}</b>"
+                             : "<b>{persona}</b>, <b>{embedded_stimuli}</b>, and <b>{answer_template}</b>";
+      let html = `This default instruction is used to guide the LLM response format. Update it only if needed, and keep
+        ${kept} unchanged.
+        <b>{embedded_stimuli}</b> represents the study stimuli with survey questions, images, audio and video inserted in the intended places.`;
+      if (!noPersona && isPersonaCacheModeOn()) {
+        const template = document.getElementById("genericInstruction")?.value || "";
+        html += isPersonaAtEnd(template)
+          ? `<div class="instruction-cache-info"><b>Prompt caching is on, so the respondent persona is placed at the end.</b>
+              This is the exact order the model receives. Everything above <b>{persona}</b> is the same for every respondent
+              in a condition, so the provider can reuse it and charge less for those input tokens.
+              Keep <b>{persona}</b> at the very end: if you move it anywhere else, caching stops working and there is no cost saving.</div>`
+          : `<div class="instruction-cache-warning"><b>⚠ {persona} is not at the end, so prompt caching can't save cost.</b>
+              Move <b>{persona}</b> back to the very end of the instruction, or untick "Optimize for Prompt Caching" above.</div>`;
+      }
+      note.innerHTML = html;
     }
 
     function getConditionName(conditionNumber) {
@@ -2374,8 +2438,11 @@ Important rules:
           <div class="note">
             <b>Instructions:</b> Enter only the study stimuli here. Use placeholders such as
             <b>{Q1}</b>, <b>{Q2}</b>, etc., wherever you want survey questions to appear. Similarly, use
-            <b>{Image1}</b>, <b>{Image2}</b>, etc., wherever you want images to appear.
-            This version supports text and images only. Please note maximum input length depends on the selected LLM.
+            <b>{Image1}</b>, <b>{Image2}</b>, etc., wherever you want images to appear, and
+            <b>{Audio1}</b>, <b>{Video1}</b>, etc. for audio and video files.
+            This version supports text, images, audio and video. Audio and video work only with models that accept them
+            (the note under the model menu says so; for example Google Gemini models), and each file is sent with every
+            respondent's request, so keep them short: about 15 MB in total at most. Please note maximum input length depends on the selected LLM.
           </div>
 
           <div style="margin-bottom:12px;">
@@ -2424,23 +2491,129 @@ Important rules:
             </div>
             <div id="sharedImages"></div>
           </div>
+
+          <div class="condition-card">
+            <div class="question-inputs-row">
+              <div style="flex:0 0 auto;">
+                <label>No. of Audio files:</label>
+                <input type="number" min="0" style="width:80px;" id="sharedAudioCount" value="0" placeholder="0" oninput="showSharedMedia('audio')">
+              </div>
+            </div>
+            <div id="sharedAudios"></div>
+          </div>
+
+          <div class="condition-card">
+            <div class="question-inputs-row">
+              <div style="flex:0 0 auto;">
+                <label>No. of Videos:</label>
+                <input type="number" min="0" style="width:80px;" id="sharedVideoCount" value="0" placeholder="0" oninput="showSharedMedia('video')">
+              </div>
+            </div>
+            <div id="sharedVideos"></div>
+          </div>
         </div>`;
       container.innerHTML = html;
       document.getElementById("previewArea").innerHTML = "";
     }
 
-    function showSharedImages() {
-      const count = parseInt(document.getElementById("sharedImageCount")?.value) || 0;
-      const container = document.getElementById("sharedImages");
+    // Shared media: images, audio and video work the same way — "No. of …" fields, "Upload … N" inputs,
+    // and {ImageN} / {AudioN} / {VideoN} placeholders in the stimuli.
+    const MEDIA_KINDS = {
+      image: { label: "Image", plural: "Images", countId: "sharedImageCount", containerId: "sharedImages", inputPrefix: "sharedImage", accept: "image/*" },
+      audio: { label: "Audio", plural: "Audio",  countId: "sharedAudioCount", containerId: "sharedAudios", inputPrefix: "sharedAudio", accept: "audio/*" },
+      video: { label: "Video", plural: "Videos", countId: "sharedVideoCount", containerId: "sharedVideos", inputPrefix: "sharedVideo", accept: "video/*" }
+    };
+    // Audio and video are sent inside every request; providers cap a request at about 20 MB once encoded
+    const MAX_AV_MEDIA_BYTES = 15 * 1024 * 1024;
+
+    function getMediaCount(kind) {
+      return parseInt(document.getElementById(MEDIA_KINDS[kind].countId)?.value) || 0;
+    }
+
+    function getMediaFile(kind, n) {
+      return document.getElementById(`${MEDIA_KINDS[kind].inputPrefix}${n}`)?.files?.[0] || null;
+    }
+
+    function showSharedImages() { showSharedMedia("image"); }
+
+    function showSharedMedia(kind) {
+      const k = MEDIA_KINDS[kind];
+      const count = getMediaCount(kind);
+      const container = document.getElementById(k.containerId);
+      if (!container) return;
       container.innerHTML = "";
       for (let i = 1; i <= count; i++) {
         container.innerHTML += `
           <div style="display:flex;align-items:center;gap:12px;margin-top:10px;">
-            <label style="font-weight:bold;white-space:nowrap;margin:0;">Upload Image ${i}:</label>
-            <input type="file" accept="image/*" id="sharedImage${i}" style="margin:0;font-size:14px;">
-          </div>
+            <label style="font-weight:bold;white-space:nowrap;margin:0;">Upload ${k.label} ${i}:</label>
+            <input type="file" accept="${k.accept}" id="${k.inputPrefix}${i}" style="margin:0;font-size:14px;"${kind === "image" ? "" : ` onchange="checkRestoredMediaFile('${kind}', ${i})"`}>
+          </div>${kind === "image" ? "" : `
+          <div id="${k.inputPrefix}${i}Note" class="media-restore-note" hidden></div>`}
         `;
       }
+      if (kind !== "image") {
+        for (let i = 1; i <= count; i++) showRestoredMediaNote(kind, i);
+      }
+    }
+
+    // Audio/video recorded in a loaded Study Info file ({ audio: {slot: {name, mimeType, size, sha256}}, video: {…} }).
+    // Word can't hold these files, so the user uploads them again and SEDG checks each one against its fingerprint.
+    let _restoredMedia = { audio: {}, video: {} };
+
+    function showRestoredMediaNote(kind, n, text = "", tone = "") {
+      const note = document.getElementById(`${MEDIA_KINDS[kind].inputPrefix}${n}Note`);
+      const record = _restoredMedia[kind]?.[n];
+      if (!note) return;
+      if (!text && record) text = `From the Study Info file: please upload "${record.name}" again${record.size ? ` (${formatBytes(record.size)})` : ""}. Word files can't store ${kind}.`;
+      note.textContent = text;
+      note.className = `media-restore-note${tone ? " " + tone : ""}`;
+      note.hidden = !text;
+    }
+
+    async function checkRestoredMediaFile(kind, n) {
+      const record = _restoredMedia[kind]?.[n];
+      const file = getMediaFile(kind, n);
+      if (!record || !file) { showRestoredMediaNote(kind, n); return; }
+      const sha256 = record.sha256 ? await sha256Hex(file) : "";
+      if (record.sha256 && sha256 && sha256 === record.sha256) {
+        showRestoredMediaNote(kind, n, `✓ Same file as recorded in the Study Info file ("${record.name}").`, "ok");
+      } else if (record.sha256 && sha256) {
+        showRestoredMediaNote(kind, n, `⚠ This file is different from the one recorded in the Study Info file ("${record.name}"${record.size ? `, ${formatBytes(record.size)}` : ""}). Results may not match the original study.`, "warn");
+      } else {
+        showRestoredMediaNote(kind, n, `File uploaded. The Study Info file recorded "${record.name}".`);
+      }
+    }
+
+    async function sha256Hex(file) {
+      try {
+        const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+        return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+      } catch (err) {
+        return "";
+      }
+    }
+
+    function formatBytes(bytes) {
+      return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(2)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
+    }
+
+    // Length in seconds from the file's metadata, or null if the browser can't read it
+    function getMediaDuration(kind, file) {
+      return new Promise((resolve) => {
+        let url = "";
+        const finish = (value) => { if (url) URL.revokeObjectURL(url); url = ""; resolve(value); };
+        try {
+          const el = document.createElement(kind === "video" ? "video" : "audio");
+          el.preload = "metadata";
+          el.onloadedmetadata = () => finish(Number.isFinite(el.duration) ? el.duration : null);
+          el.onerror = () => finish(null);
+          setTimeout(() => finish(null), 5000);
+          url = URL.createObjectURL(file);
+          el.src = url;
+        } catch (err) {
+          finish(null);
+        }
+      });
     }
 
     function showScaleOptions(questionNumber) {
@@ -2595,16 +2768,97 @@ Important rules:
       return images;
     }
 
-    function buildContentParts(text, imagesData) {
-      if (!imagesData || Object.keys(imagesData).length === 0) return [{ type: "text", text }];
+    // All uploaded images, audio and video, keyed by placeholder name ("Image1", "Audio2", "Video1")
+    async function getSharedMediaData() {
+      const media = {};
+      for (const kind of Object.keys(MEDIA_KINDS)) {
+        const count = getMediaCount(kind);
+        for (let i = 1; i <= count; i++) {
+          const file = getMediaFile(kind, i);
+          if (!file) continue;
+          const encoded = await readFileAsBase64(file);
+          media[`${MEDIA_KINDS[kind].label}${i}`] = { kind, n: i, name: file.name, size: file.size, ...encoded,
+            mimeType: file.type || guessMediaMimeType(kind, file.name) };
+        }
+      }
+      const summary = Object.values(media).map(m => `${m.kind}:${(m.size / 1024).toFixed(1)}KB:${m.mimeType}`).join(", ");
+      _log(`[MEDIA] Files ready: ${Object.keys(media).length}${summary ? ` (${summary})` : ""}`);
+      return media;
+    }
+
+    // Some browsers leave file.type empty for less common formats; fall back to the extension
+    function guessMediaMimeType(kind, name) {
+      const ext = String(name || "").split(".").pop().toLowerCase();
+      const byExt = { mp3: "audio/mpeg", wav: "audio/wav", m4a: "audio/m4a", aac: "audio/aac", ogg: "audio/ogg", flac: "audio/flac",
+                      aiff: "audio/aiff", aif: "audio/aiff", opus: "audio/opus", weba: "audio/webm",
+                      mp4: "video/mp4", mov: "video/mov", webm: "video/webm", mpeg: "video/mpeg", mpg: "video/mpeg", avi: "video/avi",
+                      png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+      return byExt[ext] || (kind === "audio" ? "audio/mpeg" : kind === "video" ? "video/mp4" : "image/png");
+    }
+
+    // Audio/video placeholders actually used in the stimuli, e.g. ["Audio1", "Video2"] (images are not limited here)
+    function getReferencedAvMedia() {
+      const conditionCount = parseInt(document.getElementById("conditionCount")?.value) || 0;
+      const used = new Set();
+      for (let c = 1; c <= conditionCount; c++) {
+        const text = document.getElementById(`condition${c}Stimuli`)?.value || "";
+        for (const m of text.matchAll(/\{(Audio|Video)(\d+)\}/g)) {
+          if (getMediaFile(m[1].toLowerCase(), parseInt(m[2]))) used.add(`${m[1]}${m[2]}`);
+        }
+      }
+      return [...used].sort();
+    }
+
+    // What the selected model can take besides text and images. Gemini (direct) takes audio and video; OpenRouter
+    // models as listed in OPENROUTER_MODEL_INFO (a typed-in, unlisted model is let through and the provider decides).
+    function selectedModelMediaSupport() {
+      const isCloud = document.querySelector('input[name="llmProviderType"]:checked')?.value === "cloud";
+      const provider = isCloud ? (document.getElementById("cloudModelProvider")?.value || "") : "local";
+      if (provider === "google-gemini") return { audio: true, video: true };
+      if (provider === "openrouter") {
+        const info = OPENROUTER_MODEL_INFO[getSelectedModelName()];
+        return info ? { audio: !!info.audio, video: !!info.video } : { audio: true, video: true, unknown: true };
+      }
+      return { audio: false, video: false };
+    }
+
+    // Returns an error message when the study's audio/video can't be sent to the selected model, otherwise ""
+    function checkAvMediaForModel() {
+      const used = getReferencedAvMedia();
+      if (!used.length) return "";
+      const support = selectedModelMediaSupport();
+      const model = getSelectedModelName() || "the selected model";
+      const missing = [];
+      if (used.some(u => u.startsWith("Audio")) && !support.audio) missing.push("audio");
+      if (used.some(u => u.startsWith("Video")) && !support.video) missing.push("video");
+      if (missing.length) {
+        const what = missing.join(" and ");
+        return `Your study includes ${what} (${used.filter(u => missing.some(k => u.toLowerCase().startsWith(k))).map(u => u.replace(/(\d+)$/, " $1")).join(", ")}), `
+          + `but ${model} can't take ${what} input. Choose a model whose note under the model menu says it accepts ${what} `
+          + `(for example a Google Gemini model, directly or through OpenRouter), or remove the ${what} placeholders from the stimuli.`;
+      }
+      let total = 0;
+      for (const kind of Object.keys(MEDIA_KINDS)) {
+        for (let i = 1; i <= getMediaCount(kind); i++) total += getMediaFile(kind, i)?.size || 0;
+      }
+      if (total > MAX_AV_MEDIA_BYTES) {
+        return `Your images, audio and video add up to ${(total / 1048576).toFixed(1)} MB. They are sent with every respondent's request, `
+          + `and providers accept about 20 MB per request once the files are encoded, so please keep them under 15 MB in total `
+          + `(trim or compress the audio or video).`;
+      }
+      return "";
+    }
+
+    function buildContentParts(text, mediaData) {
+      if (!mediaData || Object.keys(mediaData).length === 0) return [{ type: "text", text }];
       const parts = [];
       let lastIndex = 0;
-      const re = /<<<IMAGE_(\d+)>>>/g;
+      const re = /<<<(IMAGE|AUDIO|VIDEO)_(\d+)>>>/g;
       let match;
       while ((match = re.exec(text)) !== null) {
         if (match.index > lastIndex) parts.push({ type: "text", text: text.slice(lastIndex, match.index) });
-        const img = imagesData[parseInt(match[1])];
-        if (img) parts.push({ type: "image", base64: img.base64, mimeType: img.mimeType });
+        const item = mediaData[`${MEDIA_KINDS[match[1].toLowerCase()].label}${match[2]}`];
+        if (item) parts.push({ type: item.kind, base64: item.base64, mimeType: item.mimeType, name: item.name });
         lastIndex = match.index + match[0].length;
       }
       if (lastIndex < text.length) parts.push({ type: "text", text: text.slice(lastIndex) });
@@ -2645,7 +2899,7 @@ Important rules:
       return opts;
     }
 
-    function buildEmbeddedStimuliText(stimuli, questionNumbers, imagesData = {}) {
+    function buildEmbeddedStimuliText(stimuli, questionNumbers, mediaData = {}) {
       let embeddedStimuli = stimuli;
 
       for (const q of questionNumbers) {
@@ -2657,8 +2911,9 @@ Important rules:
         }
       }
 
-      for (const idx of Object.keys(imagesData)) {
-        embeddedStimuli = embeddedStimuli.split(`{Image${idx}}`).join(`<<<IMAGE_${idx}>>>`);
+      // {Image1} → <<<IMAGE_1>>>, {Audio1} → <<<AUDIO_1>>>, {Video1} → <<<VIDEO_1>>>; the file goes in that spot
+      for (const [key, item] of Object.entries(mediaData)) {
+        embeddedStimuli = embeddedStimuli.split(`{${key}}`).join(`<<<${item.kind.toUpperCase()}_${item.n}>>>`);
       }
 
       return embeddedStimuli;
@@ -2666,7 +2921,7 @@ Important rules:
 
     // Utility functions: prompt template sanitization and preview prompt assembly
     function sanitizeNoPersonaInstruction(promptTemplate) {
-      return promptTemplate
+      return movePersonaToStart(promptTemplate)
         .replace(/\n?Respondent persona:\s*\n\{persona\}\s*\n/, "\n")
         .replace(/\n?\d+\.\s*Read the respondent persona\.\s*\n?/, "\n")
         .replace(/\n2\. /g, "\n1. ")
@@ -2685,22 +2940,38 @@ Important rules:
     // Moves the standard "Respondent persona: {persona}" block to the very end of the template, so the
     // prompt text before it is identical for every respondent in a condition (cacheable prefix).
     // Templates without the standard block are left unchanged (and then no cache marker is sent).
+    // The "Your task" steps are reordered to match, so the model is told to read things in the order they appear.
+    const PERSONA_STEP_FIRST = /(^|\n)1\.\s*Read the respondent persona\.[ \t]*\n2\.\s*(Read the study materials[^\n]*)/;
+    const PERSONA_STEP_LAST  = /(^|\n)1\.\s*(Read the study materials[^\n]*)\n2\.\s*Read the respondent persona \(given at the end\)\./;
+    const PERSONA_BLOCK_AT_END = /\n*Respondent persona:[ \t]*\n\{persona\}\s*$/;
+
     function movePersonaToEnd(promptTemplate) {
       const personaBlock = /\n?Respondent persona:\s*\n\{persona\}\s*\n/;
       if (!personaBlock.test(promptTemplate)) return promptTemplate;
-      return promptTemplate.replace(personaBlock, "\n").trimEnd() + "\n\nRespondent persona:\n{persona}";
+      return promptTemplate.replace(personaBlock, "\n").trimEnd()
+        .replace(PERSONA_STEP_FIRST, (_, lead, materials) => `${lead}1. ${materials}\n2. Read the respondent persona (given at the end).`)
+        + "\n\nRespondent persona:\n{persona}";
+    }
+
+    // Undoes movePersonaToEnd (caching unticked, local model, or before removing the persona for "No persona").
+    // Puts the block back just before the study materials; templates without that heading are left as they are.
+    function movePersonaToStart(promptTemplate) {
+      const anchor = "Study materials with embedded questions:";
+      if (!PERSONA_BLOCK_AT_END.test(promptTemplate) || !promptTemplate.includes(anchor)) return promptTemplate;
+      return promptTemplate.replace(PERSONA_BLOCK_AT_END, "")
+        .replace(anchor, "Respondent persona:\n{persona}\n\n" + anchor)
+        .replace(PERSONA_STEP_LAST, (_, lead, materials) => `${lead}1. Read the respondent persona.\n2. ${materials}`);
     }
 
     function buildPreviewPrompt(persona, embeddedStimuli, questionNumbers, includePersona) {
       const answerTemplate = questionNumbers.map((q) =>
         getQuestionScaleType(q) === "text" ? `Q${q}="?"` : `Q${q}=?`
       ).join("\n");
+      // Used exactly as shown in the instruction box: with caching on, the box already has the persona at the end
       let promptTemplate = document.getElementById("genericInstruction")?.value.trim() || "";
 
       if (!includePersona) {
         promptTemplate = sanitizeNoPersonaInstruction(promptTemplate);
-      } else if (isPersonaCacheModeOn()) {
-        promptTemplate = movePersonaToEnd(promptTemplate);
       }
 
       return promptTemplate
@@ -2905,6 +3176,8 @@ Important rules:
       note.className = key === "personahub" ? "model-capability-info text-only" : "model-capability-info";
     }
     window.addEventListener("load", updatePredefinedDatasetNote);
+    // The browser may restore form fields on reload without firing change events: match the instruction to them
+    window.addEventListener("load", syncInstructionPersonaOrder);
 
     // Retries with growing waits: Hugging Face's services return occasional transient errors and rate limits
     // (rate-limit replies carry no CORS header, so the browser only sees a network error)
@@ -3161,7 +3434,8 @@ Important rules:
             </thead>
             <tbody>
               ${rows.map((row) => `<tr>${columns.map((column) => {
-                const cellText = String(row[column] ?? "").replace(/<<<IMAGE_(\d+)>>>/g, "[Image $1]");
+                const cellText = String(row[column] ?? "").replace(/<<<(IMAGE|AUDIO|VIDEO)_(\d+)>>>/g,
+                  (_, kind, n) => `[${MEDIA_KINDS[kind.toLowerCase()].label} ${n}]`);
                 return `<td>${escapeHTML(cellText)}</td>`;
               }).join("")}</tr>`).join("")}
             </tbody>
@@ -3247,7 +3521,9 @@ Important rules:
       });
 
       const config = { studyName: "", sampleCount: "", temperature: "0", personaSource: "default",
-                       genericInstruction: "", conditions: [], questions: [], imageCount: 0, images: [] };
+                       genericInstruction: "", conditions: [], questions: [], imageCount: 0, images: [],
+                       audioCount: 0, videoCount: 0, media: { audio: [], video: [] } };
+      let curMedia = null;    // current audio/video slot in the Audio / Videos sections
       let state = "start";
       let cur = null;         // current condition or question being built
       let curImage = null;    // current image slot in the Images section
@@ -3279,6 +3555,8 @@ Important rules:
             else if (key === "Samples per Condition") config.sampleCount = val;
             else if (key === "Temperature")        config.temperature = val;
             else if (key === "Number of Images")   config.imageCount = parseInt(val) || 0;
+            else if (key === "Number of Audio Files") config.audioCount = parseInt(val) || 0;
+            else if (key === "Number of Videos")   config.videoCount = parseInt(val) || 0;
             else if (key === "Reasoning Effort") {
               // "Default (…)", "Not available…", "Not applicable…" → no setting; a level label → its value; else typed text
               const match = Object.entries(REASONING_EFFORT_LABELS).find(([, label]) => label === val);
@@ -3308,10 +3586,14 @@ Important rules:
           } else if (type === "h3") { saveCondition(); cur = { name: t, stimuliLines: [] }; }
           else if (type === "p" && cur) { cur.stimuliLines.push(t); }
 
+        } else if (["questions", "images", "audio", "video"].includes(state) && type === "h2" && ["Images", "Audio", "Videos"].includes(t)) {
+          // The media sections come after the questions, in the order Images, Audio, Videos (each only if used)
+          saveQuestion();
+          state = t === "Images" ? "images" : t === "Audio" ? "audio" : "video";
+          curImage = null; curMedia = null;
+
         } else if (state === "questions") {
-          if (type === "h2" && t === "Images") {
-            saveQuestion(); state = "images";
-          } else if (type === "h3") {
+          if (type === "h3") {
             saveQuestion();
             const m = t.match(/^Q\d+:\s*(.+)$/);
             cur = { text: m ? m[1].trim() : t, scaleType: "discrete",
@@ -3343,6 +3625,19 @@ Important rules:
             const fileMatch = t.match(/^File:\s*(.+?)\s*\(([^)]*)\)\s*$/);
             if (fileMatch) { curImage.name = fileMatch[1]; curImage.mimeType = fileMatch[2]; }
             if (embeds.length && !curImage.embedId) curImage.embedId = embeds[0];
+          }
+        } else if (state === "audio" || state === "video") {
+          const slotMatch = type === "h3" && t.match(/^(Audio|Video)\s+(\d+)$/);
+          if (slotMatch) {
+            curMedia = { slot: parseInt(slotMatch[2]), name: "", mimeType: "", size: 0, sha256: "" };
+            config.media[state].push(curMedia);
+          } else if (curMedia && type === "p") {
+            const fileMatch = t.match(/^File:\s*(.+?)\s*\(([^)]*)\)\s*$/);
+            if (fileMatch) { curMedia.name = fileMatch[1]; curMedia.mimeType = fileMatch[2]; }
+            const sizeMatch = t.match(/^Size:.*\((\d+) bytes\)/);
+            if (sizeMatch) curMedia.size = parseInt(sizeMatch[1]);
+            const shaMatch = t.match(/^SHA-256:\s*([0-9a-f]{64})$/);
+            if (shaMatch) curMedia.sha256 = shaMatch[1];
           }
         }
       }
@@ -3421,6 +3716,26 @@ Important rules:
         }
       }
 
+      // Audio and video: restore the slots and ask for the files again (Word can't carry them)
+      _restoredMedia = { audio: {}, video: {} };
+      const reupload = [];
+      for (const kind of ["audio", "video"]) {
+        const list = (config.media?.[kind] || []).filter(item => item.name && item.name !== "not uploaded");
+        for (const item of list) {
+          _restoredMedia[kind][item.slot] = item;
+          reupload.push(`• ${MEDIA_KINDS[kind].label} ${item.slot}: ${item.name}`);
+        }
+        const countEl = document.getElementById(MEDIA_KINDS[kind].countId);
+        if (countEl) {
+          countEl.value = Math.max(config[`${kind}Count`] || 0, ...list.map(item => item.slot), 0);
+          showSharedMedia(kind);
+        }
+      }
+      if (reupload.length) {
+        setTimeout(() => alert("This study uses audio or video. Word files can't store them, so please upload these files again "
+          + "(below the stimuli):\n\n" + reupload.join("\n")), 0);
+      }
+
       const qContainer = document.getElementById("questionFields");
       if (qContainer) qContainer.innerHTML = "";
       questionCount = 0;
@@ -3435,6 +3750,8 @@ Important rules:
       }
 
       document.getElementById("genericInstruction").value = config.genericInstruction || "";
+      // Older Study Info files kept the persona first even with caching on: show it in the order that will be sent
+      syncInstructionPersonaOrder();
       updateTotalSamples();
       updateInputEstimate();
     }
@@ -3514,15 +3831,20 @@ Important rules:
         new Paragraph({ text: `Total Samples: ${totalSamples}` }),
         new Paragraph({ text: `Persona Source: ${personaLabel}` }),
         new Paragraph({ text: `Prompt Caching: ${personaSelection === "none" ? "Not applicable (no persona)"
+          : selectedProvider?.value !== "cloud" ? "Not applicable (local model)"
           : document.getElementById("personaCacheOptIn")?.checked ? "On (the respondent persona is placed at the end of each prompt)"
           : "Off (original prompt order)"}` }),
         new Paragraph({ text: `Number of Images: ${imageCount}` }),
+        new Paragraph({ text: `Number of Audio Files: ${getMediaCount("audio")}` }),
+        new Paragraph({ text: `Number of Videos: ${getMediaCount("video")}` }),
         new Paragraph({ text: `Reasoning Effort: ${getSelectedReasoningEffortLabel() || "Not applicable (local model)"}` }),
 
         new Paragraph({ text: "Generic Instruction for LLM Input", heading: HeadingLevel.HEADING_2 }),
         new Paragraph({ text: genericInstruction }),
-        ...(personaSelection !== "none" && document.getElementById("personaCacheOptIn")?.checked ? [new Paragraph({
-          text: "Note (SEDG): with prompt caching on, SEDG moves the \"Respondent persona\" block to the end of each prompt when sending it to cloud models. The exact prompts are in the output's \"prompt\" column."
+        ...(personaSelection !== "none" && isPersonaCacheModeOn() ? [new Paragraph({
+          text: isPersonaAtEnd(genericInstruction)
+            ? "Note (SEDG): prompt caching is on, so the respondent persona is placed at the end of the instruction, exactly as shown above and as sent to the model. Moving {persona} away from the end stops caching and its cost saving."
+            : "Note (SEDG): prompt caching is on, but {persona} is not at the end of this instruction, so caching could not save cost for this study."
         })] : []),
 
         new Paragraph({ text: "Conditions and Stimuli", heading: HeadingLevel.HEADING_2 })
@@ -3582,6 +3904,28 @@ Important rules:
           } catch (err) {
             children.push(new Paragraph({ text: `File: ${file.name} — could not be embedded (${err.message})` }));
           }
+        }
+      }
+
+      // Audio and video: Word can't hold them, so record what identifies each file exactly
+      for (const kind of ["audio", "video"]) {
+        const count = getMediaCount(kind);
+        if (count < 1) continue;
+        const k = MEDIA_KINDS[kind];
+        children.push(new Paragraph({ text: k.plural, heading: HeadingLevel.HEADING_2 }));
+        children.push(new Paragraph({ text: `Note (SEDG): Word files can't store ${kind}. After loading this file, upload the same ${kind} file(s) again; SEDG compares each one with the SHA-256 fingerprint below.` }));
+        for (let i = 1; i <= count; i++) {
+          children.push(new Paragraph({ text: `${k.label} ${i}`, heading: HeadingLevel.HEADING_3 }));
+          const file = getMediaFile(kind, i);
+          if (!file) {
+            children.push(new Paragraph({ text: "File: not uploaded" }));
+            continue;
+          }
+          const [sha256, duration] = await Promise.all([sha256Hex(file), getMediaDuration(kind, file)]);
+          children.push(new Paragraph({ text: `File: ${file.name} (${file.type || guessMediaMimeType(kind, file.name)})` }));
+          children.push(new Paragraph({ text: `Size: ${formatBytes(file.size)} (${file.size} bytes)` }));
+          children.push(new Paragraph({ text: `Duration: ${duration === null ? "unknown" : `${duration.toFixed(1)} seconds`}` }));
+          children.push(new Paragraph({ text: `SHA-256: ${sha256 || "not available in this browser"}` }));
         }
       }
 
@@ -3657,7 +4001,7 @@ Important rules:
 
       if (myCallId !== _showPreviewCallId) return;
 
-      const imagesData = await getSharedImagesData();
+      const mediaData = await getSharedMediaData();
 
       // Build condition assignments matching backend logic (shuffle if random, keep order if sequential)
       const stimuliAssignment = document.getElementById("stimuliAssignment")?.value || "random";
@@ -3684,13 +4028,17 @@ Important rules:
           htmlStimuli = htmlStimuli.replace(placeholder, questionHtml);
         }
 
-        for (const [idx, img] of Object.entries(imagesData)) {
-          htmlStimuli = htmlStimuli.split(escapeHTML(`{Image${idx}}`)).join(
-            `<img src="${img.dataUrl}" style="max-width:100%;max-height:300px;display:block;margin:8px 0;" alt="Image ${idx}">`
-          );
+        for (const [key, item] of Object.entries(mediaData)) {
+          const label = `${MEDIA_KINDS[item.kind].label} ${item.n}`;
+          const element = item.kind === "audio"
+            ? `<audio controls src="${item.dataUrl}" style="display:block;max-width:100%;margin:8px 0;" aria-label="${label}"></audio>`
+            : item.kind === "video"
+              ? `<video controls src="${item.dataUrl}" style="max-width:100%;max-height:300px;display:block;margin:8px 0;" aria-label="${label}"></video>`
+              : `<img src="${item.dataUrl}" style="max-width:100%;max-height:300px;display:block;margin:8px 0;" alt="${label}">`;
+          htmlStimuli = htmlStimuli.split(escapeHTML(`{${key}}`)).join(element);
         }
 
-        const embeddedStimuli = buildEmbeddedStimuliText(stimuli, questionNumbers, imagesData);
+        const embeddedStimuli = buildEmbeddedStimuliText(stimuli, questionNumbers, mediaData);
         const conditionPersonas = previewPersonas.filter((_, i) => conditionAssignments[i] === c);
 
         previews.push({
@@ -3790,6 +4138,12 @@ Important rules:
 
       if (!selectedModel || !selectedModel.value) {
         alert("Please select a language model.");
+        return;
+      }
+
+      const mediaProblem = checkAvMediaForModel();
+      if (mediaProblem) {
+        alert(mediaProblem.replace("but " + (getSelectedModelName() || "the selected model"), "but local models"));
         return;
       }
 
@@ -4205,7 +4559,12 @@ Important rules:
       if (!val || val === "other") { info.textContent = ""; info.className = "model-capability-info"; return; }
       const cap = MODEL_CAPABILITIES[val] || OPENROUTER_MODEL_INFO[val]?.capability;
       if (cap === "multimodal") {
-        info.textContent = "This model accepts text and image input.";
+        // Gemini (direct) and listed OpenRouter models may also take audio and/or video
+        const orInfo = OPENROUTER_MODEL_INFO[val];
+        const audio = selectId === "geminiModelChoice" || !!orInfo?.audio;
+        const video = selectId === "geminiModelChoice" || !!orInfo?.video;
+        const kinds = ["text", "image", ...(audio ? ["audio"] : []), ...(video ? ["video"] : [])];
+        info.textContent = `This model accepts ${kinds.slice(0, -1).join(", ")} and ${kinds[kinds.length - 1]} input.`;
         info.className = "model-capability-info multimodal";
       } else if (cap === "text") {
         info.textContent = "This model accepts text input only.";
@@ -4590,7 +4949,7 @@ Important rules:
 
       const parts = contentParts.map(p => p.type === "text"
         ? { text: p.text }
-        : { inlineData: { mimeType: p.mimeType, data: p.base64 } });
+        : { inlineData: { mimeType: p.type === "image" ? p.mimeType : normalizeAvMimeType(p.mimeType), data: p.base64 } });
 
       const body = {
         contents: [{ role: "user", parts }],
@@ -4692,17 +5051,33 @@ Important rules:
       };
     }
 
+    // Browsers report some audio/video types under names the providers don't list (e.g. .mov is "video/quicktime")
+    function normalizeAvMimeType(mimeType) {
+      const aliases = { "video/quicktime": "video/mov", "audio/x-wav": "audio/wav", "audio/wave": "audio/wav", "audio/vnd.wave": "audio/wav",
+                        "audio/x-m4a": "audio/m4a", "audio/mp4": "audio/m4a", "audio/x-aiff": "audio/aiff", "audio/x-flac": "audio/flac",
+                        "audio/mp3": "audio/mpeg", "video/x-msvideo": "video/avi", "video/x-ms-wmv": "video/wmv" };
+      return aliases[mimeType] || mimeType;
+    }
+
+    // OpenRouter's input_audio takes a format name rather than a MIME type
+    function openRouterAudioFormat(mimeType, name) {
+      const byMime = { "audio/wav": "wav", "audio/mpeg": "mp3", "audio/m4a": "m4a", "audio/aac": "aac", "audio/ogg": "ogg",
+                       "audio/flac": "flac", "audio/aiff": "aiff", "audio/webm": "webm", "audio/opus": "opus" };
+      return byMime[normalizeAvMimeType(mimeType)] || String(name || "").split(".").pop().toLowerCase() || "mp3";
+    }
+
     // API call functions — OpenRouter: unified chat completions proxy with site attribution headers
     // OpenRouter model families that only cache when the request carries an explicit cache_control marker.
     // OpenAI, DeepSeek, Grok, Moonshot, Gemini 2.5+ (implicit) cache automatically and need no marker.
     const OPENROUTER_CACHE_MARKER_PREFIXES = ["anthropic/", "qwen/"];
 
     async function callOpenRouterChat(apiKey, modelName, contentParts, temperature, cacheOpts = null, effort = "") {
-      const hasImages = contentParts.some(p => p.type === "image");
+      const hasMedia = contentParts.some(p => p.type !== "text");
       const needsMarker = !!cacheOpts && !cacheOpts.noMarker && OPENROUTER_CACHE_MARKER_PREFIXES.some(prefix => modelName.toLowerCase().startsWith(prefix));
-      let content = (hasImages || needsMarker)
-        ? contentParts.map(p => p.type === "text"
-            ? { type: "text", text: p.text }
+      let content = (hasMedia || needsMarker)
+        ? contentParts.map(p => p.type === "text" ? { type: "text", text: p.text }
+            : p.type === "audio" ? { type: "input_audio", input_audio: { data: p.base64, format: openRouterAudioFormat(p.mimeType, p.name) } }
+            : p.type === "video" ? { type: "video_url", video_url: { url: `data:${normalizeAvMimeType(p.mimeType)};base64,${p.base64}` } }
             : { type: "image_url", image_url: { url: `data:${p.mimeType};base64,${p.base64}` } })
         : contentParts.map(p => p.text || "").join("");
       // Markers: end of prompt for no-persona runs; before the persona (and at the end for repeated personas) otherwise
@@ -4763,6 +5138,11 @@ Important rules:
     // Returns { text, usage } — usage = { input, cached, cacheWrite, output, cost?, cacheDiscount? }
     async function callCloudModel(cloudModelProvider, apiKey, modelName, prompt, temperature, imagesData = {}, cacheOpts = null) {
       const contentParts = buildCacheableContentParts(prompt, imagesData, cacheOpts);
+      // Generation checks this up front (checkAvMediaForModel); this guard keeps audio/video from ever being sent as an image
+      const avKinds = [...new Set(contentParts.filter(p => p.type === "audio" || p.type === "video").map(p => p.type))];
+      if (avKinds.length && cloudModelProvider !== "google-gemini" && cloudModelProvider !== "openrouter") {
+        throw new Error(`The selected provider can't take ${avKinds.join(" and ")} input. Choose a Google Gemini model or a suitable OpenRouter model.`);
+      }
 
       const send = (effort) => {
         if (cloudModelProvider === "openai-gpt") {
@@ -5376,6 +5756,13 @@ Important rules:
         return;
       }
 
+      const mediaProblem = checkAvMediaForModel();
+      if (mediaProblem) {
+        _log(`MEDIA CHECK FAILED: ${getReferencedAvMedia().join(",")} not supported by the selected model, or files too large`);
+        showCloudGenerationError(mediaProblem);
+        return;
+      }
+
       const apiKeyFieldId = CLOUD_API_KEY_FIELD_BY_PROVIDER[cloudModelProvider];
       const apiKey = document.getElementById(apiKeyFieldId)?.value.trim() || "";
       _log(`API key present: ${!!apiKey} (field: ${apiKeyFieldId})`);
@@ -5461,7 +5848,7 @@ Important rules:
         </div>
       `;
 
-      const imagesData = await getSharedImagesData();
+      const imagesData = await getSharedMediaData();   // images, audio and video
 
       const usageTotals = await runCloudGenerationAdaptive(
         rows,
@@ -5857,7 +6244,7 @@ APP LAYOUT (top to bottom)
      in macOS Security settings if blocked, keep port 8000 free, and use Chrome/Edge/Firefox (Safari can block
      localhost requests from HTTPS sites). Local models have a limited context window; very long prompts are cut.
    - Cloud: choose OpenAI GPT, Google Gemini, Anthropic Claude or OpenRouter, paste that provider's API key, pick a
-     model (or "Other Model" and type the exact model id). The note under the model says if it accepts images.
+     model (or "Other Model" and type the exact model id). The note under the model says if it accepts images, audio or video.
    - "Select reasoning effort level" (cloud): only the selected model's levels are listed; "Default (X)" sends nothing.
      Non-reasoning models show "Not available". If a model rejects a level, generation continues at its default.
 2. Study Setup: study name, number of conditions, samples per condition, persona source (Predefined persona = a
@@ -5865,10 +6252,15 @@ APP LAYOUT (top to bottom)
    (200,000, non-commercial license); Input persona = upload your own Excel sheet; No persona),
    persona assignment (random / in order), temperature (OpenAI reasoning models such as GPT-5.x need temperature 1),
    "Optimize for Prompt Caching" (on by default for any persona source with a cloud model: moves the persona to the
-   end of the prompt so the shared part is cached, cutting input cost).
-   "Load Study Config" restores a study from a "Download Study Info" Word file, including images.
+   end of the prompt so the shared part is cached, cutting input cost; the Generic Instruction box then shows the
+   persona at the end, which is the exact order sent. If {persona} is moved away from the end, caching stops working).
+   "Load Study Config" restores a study from a "Download Study Info" Word file, including images. Audio and video
+   can't be stored in Word: the file records their name, size, length and fingerprint, and the user uploads them again.
 3. Conditions: a name and stimuli text per condition. Put {Q1}, {Q2}… where each question should appear and
-   {Image1}, {Image2}… where uploaded images go. "No. of Images" + "Upload Image N" add shared images.
+   {Image1}, {Image2}… where uploaded images go. "No. of Images" + "Upload Image N" add shared images; "No. of Audio
+   files" / "No. of Videos" work the same way with {Audio1}… and {Video1}…. Audio and video are sent with every
+   request (keep all files under about 15 MB in total) and only work with models that accept them: Google Gemini
+   models (audio and video), and on OpenRouter the models whose note says so (e.g. Gemini; Qwen, GLM, Kimi for video).
 4. Questions: question text and scale type — Discrete (integers), Continuous (decimals) or Text (open-ended, optional
    max words) — with scale start, number of points and labels.
 5. Generic instruction: the prompt template. Keep {persona}, {embedded_stimuli} and {answer_template} in it.
@@ -5883,7 +6275,9 @@ GENERATION (cloud)
 
 COMMON ERRORS AND FIXES
 - "{Qn} is referenced … but Question n has not been added" / "Question n … not referenced": add the question or the
-  {Qn} placeholder so they match. Same for {ImageN} and uploaded images.
+  {Qn} placeholder so they match. Same for {ImageN}, {AudioN}, {VideoN} and the uploaded files.
+- "… can't take audio/video input": the chosen model doesn't accept that kind of file; pick a model whose note says it
+  does (e.g. a Google Gemini model), or remove those placeholders. "add up to … MB": trim or compress the files.
 - HTTP 401 / "invalid api key": the key is wrong, expired, or for a different provider than the one selected.
 - HTTP 402 / insufficient credits (OpenRouter, others): add credit to the provider account.
 - HTTP 404 / "model not found": model id misspelled or retired; pick it from the list or check the provider's docs.
@@ -6043,7 +6437,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
         lines.push(`Helper status shown: ${(document.getElementById("helperStatus")?.innerText || "").trim().slice(0, 300) || "(none)"}`);
       }
       const questionCount = typeof getExistingQuestionNumbers === "function" ? getExistingQuestionNumbers().length : "?";
-      lines.push(`Conditions: ${val("conditionCount") || "?"} | samples per condition: ${val("sampleCount") || "?"} | questions: ${questionCount} | images: ${val("sharedImageCount") || 0} | temperature: ${val("temperature") || "?"}`);
+      lines.push(`Conditions: ${val("conditionCount") || "?"} | samples per condition: ${val("sampleCount") || "?"} | questions: ${questionCount} | images: ${val("sharedImageCount") || 0} | audio: ${val("sharedAudioCount") || 0} | videos: ${val("sharedVideoCount") || 0} | temperature: ${val("temperature") || "?"}`);
       lines.push(`Persona source: ${val("personaSelection") || "?"}${val("personaSelection") === "custom" ? ` | persona sheet uploaded: ${document.getElementById("personaSheet")?.files?.length ? "yes" : "no"} | optimize for caching: ${document.getElementById("personaCacheOptIn")?.checked ? "on" : "off"}` : ""}`);
 
       // Only an error/stopped box is shared — never preview tables, which contain study text
