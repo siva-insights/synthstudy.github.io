@@ -43,6 +43,8 @@
     .media-restore-note.ok { color: #15803d; }
     .media-restore-note.warn { color: #b45309; }
 
+    .stimuli-hint { font-size: 13px; color: #475569; margin: 2px 0 6px; }
+
     /* Model capability indicator styles */
     .model-capability-info { margin-top: 5px; font-size: 13px; min-height: 18px; }
     .model-capability-info.text-only { color: #64748b; }
@@ -2830,7 +2832,68 @@ Important rules:
       return document.getElementById(`condition${conditionNumber}Name`)?.value.trim() || `Condition ${conditionNumber}`;
     }
 
-    function showConditionInputs() {
+    // What the user has typed or uploaded in the Stimuli section, kept while the number of conditions changes
+    // (the section is rebuilt each time). Conditions removed by lowering the count come back if it's raised again.
+    const _conditionDrafts = {};   // condition number → { name, code, stimuli }
+    let _stimuliDraft = null;      // { stimuliAssignment, counts: { image|audio|video: n }, files: { inputId: FileList } }
+
+    function saveConditionDrafts() {
+      for (const el of document.querySelectorAll("#conditionFields textarea")) {
+        const i = parseInt((el.id.match(/^condition(\d+)Stimuli$/) || [])[1]);
+        if (!i) continue;
+        _conditionDrafts[i] = {
+          name: document.getElementById(`condition${i}Name`)?.value ?? "",
+          code: document.getElementById(`condition${i}Code`)?.value ?? String(i),
+          stimuli: el.value
+        };
+      }
+      if (!document.getElementById("sharedImageCount")) return;   // section not shown: keep the last draft
+      _stimuliDraft = { stimuliAssignment: document.getElementById("stimuliAssignment")?.value, counts: {}, files: {} };
+      for (const [kind, k] of Object.entries(MEDIA_KINDS)) {
+        const n = getMediaCount(kind);
+        _stimuliDraft.counts[kind] = n;
+        for (let j = 1; j <= n; j++) {
+          const files = document.getElementById(`${k.inputPrefix}${j}`)?.files;
+          if (files?.length) _stimuliDraft.files[`${k.inputPrefix}${j}`] = files;
+        }
+      }
+    }
+
+    function restoreConditionDrafts(count) {
+      for (let i = 1; i <= count; i++) {
+        const draft = _conditionDrafts[i];
+        if (!draft) continue;
+        const name = document.getElementById(`condition${i}Name`);
+        const code = document.getElementById(`condition${i}Code`);
+        const stimuli = document.getElementById(`condition${i}Stimuli`);
+        if (name) name.value = draft.name;
+        if (code && draft.code !== "") code.value = draft.code;
+        if (stimuli) stimuli.value = draft.stimuli;
+      }
+      if (!_stimuliDraft) return;
+      const assignment = document.getElementById("stimuliAssignment");
+      if (assignment && _stimuliDraft.stimuliAssignment) assignment.value = _stimuliDraft.stimuliAssignment;
+      for (const [kind, k] of Object.entries(MEDIA_KINDS)) {
+        const countEl = document.getElementById(k.countId);
+        if (!countEl || !_stimuliDraft.counts[kind]) continue;
+        countEl.value = _stimuliDraft.counts[kind];
+        showSharedMedia(kind);
+        for (let j = 1; j <= _stimuliDraft.counts[kind]; j++) {
+          const files = _stimuliDraft.files[`${k.inputPrefix}${j}`];
+          const input = document.getElementById(`${k.inputPrefix}${j}`);
+          if (files && input) { try { input.files = files; } catch (err) { /* browser refused: user re-uploads */ } }
+        }
+      }
+    }
+
+    // fresh = true (loading a Study Info file): start from defaults, as before
+    function showConditionInputs(options = {}) {
+      if (options.fresh) {
+        for (const key of Object.keys(_conditionDrafts)) delete _conditionDrafts[key];
+        _stimuliDraft = null;
+      } else {
+        saveConditionDrafts();
+      }
       const count = parseInt(document.getElementById("conditionCount").value);
       const container = document.getElementById("conditionFields");
       container.innerHTML = "";
@@ -2882,7 +2945,9 @@ Important rules:
             </div>
 
             <label>Enter stimuli for Condition ${i}:</label>
-            <textarea id="condition${i}Stimuli" oninput="updateInputEstimate()" placeholder="Example: Intro text {Q1} follow-up text {Q2} {Image1} {Image2}"></textarea>
+            <div class="stimuli-hint">Write the text participants would see, and put <b>{Q1}</b>, <b>{Q2}</b>… where each question goes and
+              <b>{Image1}</b>, <b>{Audio1}</b>, <b>{Video1}</b>… where each uploaded file goes (upload them below).</div>
+            <textarea id="condition${i}Stimuli" rows="6" oninput="updateInputEstimate()" placeholder="Example:&#10;Intro text {Image1}&#10;Follow-up text {Audio1}&#10;More text {Video1}&#10;{Q1}&#10;Closing text {Q2}"></textarea>
           </div>
         `;
       }
@@ -2920,6 +2985,7 @@ Important rules:
         </div>`;
       container.innerHTML = html;
       document.getElementById("previewArea").innerHTML = "";
+      if (!options.fresh) restoreConditionDrafts(count);
     }
 
     // Shared media: images, audio and video work the same way — "No. of …" fields, "Upload … N" inputs,
@@ -4109,7 +4175,7 @@ Important rules:
       if (personaSel) { personaSel.value = config.personaSource || "default"; personaSel.dispatchEvent(new Event("change")); }
 
       document.getElementById("conditionCount").value = config.conditions.length || 1;
-      showConditionInputs();
+      showConditionInputs({ fresh: true });
       for (let i = 0; i < config.conditions.length; i++) {
         const nameEl = document.getElementById(`condition${i + 1}Name`);
         const stimEl = document.getElementById(`condition${i + 1}Stimuli`);
