@@ -57,6 +57,11 @@
       font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 180px; overflow: auto; }
     .error-help-hint { font-size: 12px; color: #64748b; margin-top: 6px; }
 
+    .generation-issue { margin-top: 12px; padding: 10px 12px; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; text-align: left; }
+    .generation-issue[hidden] { display: none; }
+    .generation-issue-title { font-size: 14px; font-weight: 600; color: #92400e; margin-bottom: 4px; }
+    .generation-issue-meta { font-size: 12px; color: #475569; margin-bottom: 4px; }
+
     .stimuli-hint { font-size: 13px; color: #475569; margin: 2px 0 6px; }
 
     /* Model capability indicator styles */
@@ -5670,18 +5675,21 @@ Important rules:
         for (const q of questionNumbers) {
           row[`Q${q}`] = result.answers[`Q${q}`] ?? "";
         }
+        noteProviderRecovered();
       } catch (error) {
         if (error.isRateLimit) {
           rateLimited = true;
           row.validation = "rate_limited";
           row.raw_response = String(error.message || error);
           _log(`[ROW] ${rowId} RATE_LIMITED — queued for retry after cooling time=${((Date.now()-startTime)/1000).toFixed(1)}s`);
+          showLiveProviderIssue(error.message || String(error), true);
         } else {
           row.validation = "error";
           row.invalid_questions = embeddedQuestionNumbers.map((q) => `Q${q}`).join(",");
           row.raw_response = String(error.message || error);
           row.reasoning_effort = "no response (request failed)";
           _log(`[ROW] ${rowId} ERROR: [${error.name}] ${error.message} time=${((Date.now()-startTime)/1000).toFixed(1)}s`);
+          showLiveProviderIssue(error.message || String(error), false);
         }
       } finally {
         row.seconds_taken = ((Date.now() - startTime) / 1000).toFixed(3);
@@ -5689,6 +5697,33 @@ Important rules:
       // Keep a copy in this browser so a closed tab doesn't lose it (never blocks or breaks the run)
       if (_activeRunSaver) _activeRunSaver(row);
       return rateLimited;
+    }
+
+    // While a cloud run is going, show the provider's latest error under the progress bar, so a run that seems
+    // stuck (e.g. the provider keeps answering 429 "too many requests") says why. Display only: the run carries on as before.
+    let _liveIssueCount = 0;
+    function showLiveProviderIssue(message, rateLimited) {
+      const box = document.getElementById("generationIssue");
+      if (!box) return;
+      _liveIssueCount++;
+      const time = new Date().toLocaleTimeString();
+      const text = typeof cleanErrorText === "function" ? cleanErrorText(message) : String(message);
+      box.innerHTML = `
+        <div class="generation-issue-title">${rateLimited
+          ? "⏳ The provider is limiting requests (429: too many requests). SEDG waits 30 seconds and tries again automatically."
+          : "⚠ A request failed. SEDG carries on with the other respondents; this one is marked \"error\" in the file."}</div>
+        <div class="generation-issue-meta">Latest message from the provider, at ${escapeHTML(time)}${_liveIssueCount > 1 ? ` (${_liveIssueCount} so far in this run)` : ""}:</div>
+        <pre class="error-help-text">${escapeHTML(text)}</pre>`;
+      box.dataset.resolved = "";
+      box.hidden = false;
+    }
+
+    function noteProviderRecovered() {
+      const box = document.getElementById("generationIssue");
+      if (!box || box.hidden || box.dataset.resolved) return;
+      box.dataset.resolved = "1";
+      const title = box.querySelector(".generation-issue-title");
+      if (title) title.textContent = "✓ Responses are coming through again. The last problem the provider reported is below.";
     }
 
     async function runSingleAdaptivePass(rows, cloudModelProvider, apiKey, modelName, temperature, questionNumbers, limiter, onSuccess, imagesData, cacheCtx = null) {
@@ -6473,6 +6508,7 @@ Important rules:
           <div id="generationProgressText" class="progress-text">
             0 / ${totalSamples} samples completed.
           </div>
+          <div id="generationIssue" class="generation-issue" hidden></div>
         </div>
       `;
 
@@ -6481,6 +6517,7 @@ Important rules:
       cloudGenerationContext = captureGenerationContext(cloudGenerationColumns, totalSamples);
       cloudGenerationRows = [];
       const runSave = startSavingRun(totalSamples, cloudGenerationContext);
+      _liveIssueCount = 0;
       _cloudRunActive = true;
 
       try {
