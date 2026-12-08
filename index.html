@@ -62,6 +62,11 @@
     .generation-issue-title { font-size: 14px; font-weight: 600; color: #92400e; margin-bottom: 4px; }
     .generation-issue-meta { font-size: 12px; color: #475569; margin-bottom: 4px; }
 
+    .generation-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .stop-generation-btn { margin: 0; flex: none; background: #dc2626; color: #fff; padding: 8px 16px; font-size: 14px; border-radius: 6px; }
+    .stop-generation-btn:hover { background: #b91c1c; }
+    .stop-generation-btn:disabled { background: #94a3b8; }
+
     .stimuli-hint { font-size: 13px; color: #475569; margin: 2px 0 6px; }
 
     /* Model capability indicator styles */
@@ -1300,6 +1305,7 @@ Important rules:
     let _cloudRunActive = false;        // a cloud run is in progress: warn before leaving the page
     let _activeRunSaver = null;         // saves each finished row of the current run in this browser
     let _currentRunId = null;
+    let _cloudStopHandle = null;        // { stopState, stopPressed } for the cloud run in progress
 
     // Seeded PRNG (mulberry32) — deterministic float generator so preview and generation
     // can draw the same shuffled order/condition assignment for a given seed.
@@ -5675,28 +5681,38 @@ Important rules:
         for (const q of questionNumbers) {
           row[`Q${q}`] = result.answers[`Q${q}`] ?? "";
         }
-        noteProviderRecovered();
+        if (!row._stopState?.requested) noteProviderRecovered();
       } catch (error) {
         if (error.isRateLimit) {
           rateLimited = true;
           row.validation = "rate_limited";
           row.raw_response = String(error.message || error);
           _log(`[ROW] ${rowId} RATE_LIMITED — queued for retry after cooling time=${((Date.now()-startTime)/1000).toFixed(1)}s`);
-          showLiveProviderIssue(error.message || String(error), true);
+          if (!row._stopState?.requested) showLiveProviderIssue(error.message || String(error), true);
         } else {
           row.validation = "error";
           row.invalid_questions = embeddedQuestionNumbers.map((q) => `Q${q}`).join(",");
           row.raw_response = String(error.message || error);
           row.reasoning_effort = "no response (request failed)";
           _log(`[ROW] ${rowId} ERROR: [${error.name}] ${error.message} time=${((Date.now()-startTime)/1000).toFixed(1)}s`);
-          showLiveProviderIssue(error.message || String(error), false);
+          if (!row._stopState?.requested) showLiveProviderIssue(error.message || String(error), false);
         }
       } finally {
         row.seconds_taken = ((Date.now() - startTime) / 1000).toFixed(3);
       }
       // Keep a copy in this browser so a closed tab doesn't lose it (never blocks or breaks the run)
-      if (_activeRunSaver) _activeRunSaver(row);
+      if (_activeRunSaver && !row._stopState?.requested) _activeRunSaver(row);
       return rateLimited;
+    }
+
+    // "Stop generation": no new requests are sent, and the responses finished so far are downloaded
+    function stopCloudGeneration() {
+      if (!_cloudStopHandle || _cloudStopHandle.stopState.requested) return;
+      if (!confirm("Stop generating? The responses finished so far will be downloaded.")) return;
+      _cloudStopHandle.stopState.requested = true;
+      const button = document.getElementById("cloudStopBtn");
+      if (button) { button.disabled = true; button.textContent = "Stopping…"; }
+      _cloudStopHandle.stopPressed();
     }
 
     // While a cloud run is going, show the provider's latest error under the progress bar, so a run that seems
@@ -5730,7 +5746,10 @@ Important rules:
       const rateLimitedRows = [];
       await Promise.all(rows.map(async (row) => {
         await limiter.waitForSlot();
+        // Run stopped by the user: send nothing more
+        if (row._stopState?.requested) { limiter.onError(); return; }
         const wasRateLimited = await processCloudRow(row, cloudModelProvider, apiKey, modelName, temperature, questionNumbers, imagesData, cacheCtx);
+        if (row._stopState?.requested) { limiter.onError(); return; }
         if (wasRateLimited) {
           limiter.onRateLimit();
           rateLimitedRows.push(row);
@@ -6494,7 +6513,10 @@ Important rules:
 
       previewArea.innerHTML = `
         <div class="preview-box">
-          <div class="preview-title">Generating Synthetic Responses...</div>
+          <div class="generation-header">
+            <div class="preview-title">Generating Synthetic Responses...</div>
+            <button type="button" id="cloudStopBtn" class="stop-generation-btn" onclick="stopCloudGeneration()">■ Stop generation</button>
+          </div>
           <p>
             Each prompt is sent to ${escapeHTML(modelName)} as an independent conversation.
             Starting at ${initial} concurrent requests, auto-scaling up based on your API tier.
@@ -6520,10 +6542,18 @@ Important rules:
       _liveIssueCount = 0;
       _cloudRunActive = true;
 
+      // Stop generation: one marker per run, carried by its rows (not saved or exported)
+      const stopState = { requested: false };
+      for (const row of rows) Object.defineProperty(row, "_stopState", { value: stopState, enumerable: false, configurable: true });
+      let stopPressed;
+      const stopRequested = new Promise(resolve => { stopPressed = resolve; });
+      _cloudStopHandle = { stopState, stopPressed };
+
+      let stoppedByUser = false;
       try {
         const imagesData = await getSharedMediaData();   // images, audio and video
 
-        await runCloudGenerationAdaptive(
+        const runPromise = runCloudGenerationAdaptive(
           rows,
           cloudModelProvider,
           apiKey,
@@ -6536,7 +6566,10 @@ Important rules:
           imagesData,
           cacheCtx
         );
+        runPromise.catch(() => {});   // after a stop, a late failure in the background is not an error for the user
+        stoppedByUser = await Promise.race([runPromise.then(() => false), stopRequested.then(() => true)]);
       } catch (error) {
+        _cloudStopHandle = null;
         // The run stopped part-way: show the error and offer the responses that did finish
         _cloudRunActive = false;
         await runSave.finish("failed");
@@ -6551,6 +6584,43 @@ Important rules:
              <button type="button" onclick="downloadCloudGenerationResults()">Download the ${finished.length} finished responses</button>`
           : `<p>No responses had finished before the error.</p>`;
         showCloudGenerationError(error.message || String(error), true, partialHtml);
+        return;
+      }
+      _cloudStopHandle = null;
+
+      if (stoppedByUser) {
+        // Stopped: keep what finished (rows still queued after a 429 are not responses), download it, end the run
+        _cloudRunActive = false;
+        await runSave.finish("stopped");
+        const finished = rows.filter(row => row.validation && row.validation !== "rate_limited").map(row => ({ ...row }));
+        _log(`=== GENERATION STOPPED BY USER — ${finished.length} of ${totalSamples} responses finished ===`);
+        cloudGenerationRows = finished;
+        cloudGenerationTimestamp = formatTimestampForFilename();
+        cloudGenerationReasoning = reasoningEffortSummary();
+        try {
+          if (finished.length) {
+            await incrementSiteMetricBy("synthetic_responses_generated", finished.length);
+            await loadSiteMetrics();
+          }
+        } catch (metricError) {
+          _log(`[METRICS] Could not update site counters: ${metricError.message}`);
+        }
+        previewArea.innerHTML = `
+          <div class="preview-box">
+            <div class="preview-title">Generation Stopped</div>
+            <p>You stopped the run. <strong>${finished.length} of ${totalSamples}</strong> responses had finished${finished.length ? " and are downloaded below" : ""}.
+              Requests that were already on their way are not included.</p>
+            <p id="cloudDownloadStatus" style="font-weight:600;"></p>
+            ${finished.length ? `<button type="button" onclick="downloadCloudGenerationResults()">Download Responses</button>` : ""}
+          </div>
+        `;
+        if (finished.length) {
+          const downloaded = downloadCloudGenerationResults();
+          if (downloaded) await deleteSavedRun(runSave.runId);
+          try { renderAnalysisPanel(); } catch (analysisError) { _log(`[ANALYSIS] ${analysisError.message}`); }
+        } else {
+          await deleteSavedRun(runSave.runId);
+        }
         return;
       }
       _cloudRunActive = false;
