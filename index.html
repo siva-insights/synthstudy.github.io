@@ -73,6 +73,7 @@
     .model-capability-info { margin-top: 5px; font-size: 13px; min-height: 18px; }
     .model-capability-info.text-only { color: #64748b; }
     .model-capability-info.multimodal { color: #16a34a; }
+    .model-capability-info.warn { color: #b45309; }
     .scale-option-row { display: grid; grid-template-columns: 150px 1fr; gap: 12px; align-items: center; margin-top: 10px; }
     .radio-options label { font-weight: normal; display: block; margin-top: 8px; }
     .action-buttons { margin-top: 25px; }
@@ -830,7 +831,7 @@
           <option value="other">Other Model</option>
         </select>
         <div id="openRouterModelChoiceCapability" class="model-capability-info"></div>
-        <input type="text" id="openRouterModelChoiceOther" name="openRouterModelChoiceOther" placeholder="Enter model name (e.g. provider/model-name)" oninput="updateInputEstimate()" hidden>
+        <input type="text" id="openRouterModelChoiceOther" name="openRouterModelChoiceOther" placeholder="Enter model name (e.g. provider/model-name)" oninput="updateInputEstimate(); scheduleOtherOpenRouterModelCheck();" hidden>
       </div>
 
       <div id="reasoningEffortSection" hidden>
@@ -1378,6 +1379,68 @@ Important rules:
       geminiSettings.hidden = cloudModelProvider.value !== "google-gemini";
       claudeSettings.hidden = cloudModelProvider.value !== "anthropic-claude";
       openRouterSettings.hidden = cloudModelProvider.value !== "openrouter";
+    }
+
+    // ── "Other Model" on OpenRouter: check the typed name against OpenRouter's model lists ──────────────────
+    // The usual list (/api/v1/models) holds models that write text. The full list also has models that make
+    // images, speech, embeddings, "decisions" and so on, which can't answer a survey.
+    let _openRouterAllCatalogPromise = null;
+    function loadOpenRouterAllCatalog() {
+      if (!_openRouterAllCatalogPromise) {
+        _openRouterAllCatalogPromise = fetch("https://openrouter.ai/api/v1/models?output_modalities=all")
+          .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+          .then(json => new Map((json.data || []).map(m => [m.id, m])))
+          .catch(err => { _openRouterAllCatalogPromise = null; throw err; });
+      }
+      return _openRouterAllCatalogPromise;
+    }
+
+    // { status: "ok" | "not-text" | "unknown" | "unchecked", outputs, name }
+    async function checkOpenRouterModelName(model) {
+      if (!model) return { status: "unchecked" };
+      const chat = await loadOpenRouterCatalog().catch(() => null);
+      const listed = chat?.get(model);
+      if (listed && (listed.architecture?.output_modalities || ["text"]).includes("text")) return { status: "ok", name: listed.name };
+      const all = await loadOpenRouterAllCatalog().catch(() => null);
+      if (!all) return { status: "unchecked" };   // lists couldn't be loaded: say nothing
+      const entry = all.get(model);
+      if (!entry) return { status: "unknown" };
+      const outputs = entry.architecture?.output_modalities || [];
+      return outputs.includes("text") ? { status: "ok", name: entry.name } : { status: "not-text", outputs, name: entry.name || model };
+    }
+
+    function notTextModelMessage(model, check) {
+      return `${check.name || model} doesn't write text replies (it produces ${check.outputs.join(", ") || "other output"}), `
+        + `so it can't answer survey questions. Choose a model that writes text, for example one from the OpenRouter list in SEDG.`;
+    }
+
+    let _otherModelCheckTimer = null;
+    let _otherModelCheckSeq = 0;
+    function scheduleOtherOpenRouterModelCheck(delay = 600) {
+      clearTimeout(_otherModelCheckTimer);
+      _otherModelCheckTimer = setTimeout(updateOtherOpenRouterModelNote, delay);
+    }
+
+    async function updateOtherOpenRouterModelNote() {
+      const info = document.getElementById("openRouterModelChoiceCapability");
+      if (!info || document.getElementById("openRouterModelChoice")?.value !== "other") return;
+      const model = (document.getElementById("openRouterModelChoiceOther")?.value || "").trim();
+      const seq = ++_otherModelCheckSeq;
+      if (!model) { info.textContent = ""; info.className = "model-capability-info"; return; }
+      const check = await checkOpenRouterModelName(model);
+      if (seq !== _otherModelCheckSeq) return;
+      if (check.status === "ok") {
+        info.textContent = `✓ OpenRouter lists this model${check.name ? ` (${check.name})` : ""}.`;
+        info.className = "model-capability-info multimodal";
+      } else if (check.status === "not-text") {
+        info.textContent = "⚠ " + notTextModelMessage(model, check);
+        info.className = "model-capability-info warn";
+      } else if (check.status === "unknown") {
+        info.textContent = `⚠ OpenRouter doesn't list a model called "${model}". Check the spelling: it looks like provider/model-name, for example qwen/qwen4-max.`;
+        info.className = "model-capability-info warn";
+      } else {
+        info.textContent = ""; info.className = "model-capability-info";
+      }
     }
 
     function toggleOtherModelInput(selectId) {
@@ -5025,7 +5088,11 @@ Important rules:
       const info = document.getElementById(selectId + "Capability");
       if (!sel || !info) return;
       const val = sel.value;
-      if (!val || val === "other") { info.textContent = ""; info.className = "model-capability-info"; return; }
+      if (!val || val === "other") {
+        info.textContent = ""; info.className = "model-capability-info";
+        if (val === "other" && selectId === "openRouterModelChoice") scheduleOtherOpenRouterModelCheck(0);
+        return;
+      }
       const cap = MODEL_CAPABILITIES[val] || OPENROUTER_MODEL_INFO[val]?.capability;
       if (cap === "multimodal") {
         // Gemini (direct) and listed OpenRouter models may also take audio and/or video
@@ -6460,6 +6527,15 @@ Important rules:
         return;
       }
 
+      if (cloudModelProvider === "openrouter" && document.getElementById("openRouterModelChoice")?.value === "other") {
+        const modelCheck = await checkOpenRouterModelName(modelName);
+        if (modelCheck.status === "not-text") {
+          _log(`MODEL CHECK FAILED: ${modelName} outputs ${modelCheck.outputs.join(",")}, not text`);
+          showCloudGenerationError(notTextModelMessage(modelName, modelCheck));
+          return;
+        }
+      }
+
       const apiKeyFieldId = CLOUD_API_KEY_FIELD_BY_PROVIDER[cloudModelProvider];
       const apiKey = document.getElementById(apiKeyFieldId)?.value.trim() || "";
 
@@ -7089,6 +7165,8 @@ COMMON ERRORS AND FIXES
   not support a reasoning level (the app retries without it automatically).
 - HTTP 429: rate limit — the app waits and retries; for big runs use a higher usage tier or fewer samples.
 - "Failed to fetch" (cloud): network/VPN/ad-blocker blocking the provider, or browser extensions; try another browser.
+- HTTP 400 "... cannot be used with the chat/completions endpoint" (OpenRouter): the model doesn't write text (e.g. a
+  "decisions", image, speech or embeddings model), so it can't answer surveys; pick a text model.
 - "Failed to fetch" (local) or "OLSEDG Helper is not running": start the helper app; see Local above.
 - Image errors: the chosen model may be text-only — pick a model whose note says it accepts images.
 - Default personas fail to load: Hugging Face timed out; retry, or upload your own persona sheet (Input persona).
@@ -7218,7 +7296,10 @@ When the diagnostics below show an error, explain the likely cause first, then t
       if (savedKey.length >= 8) out = out.split(savedKey).join("[API key hidden]");
       return out
         .replace(/sk-(?:ant-|or-|proj-)?[A-Za-z0-9_\-]{8,}/g, "[API key hidden]")
-        .replace(/AIza[0-9A-Za-z_\-]{20,}/g, "[API key hidden]");
+        .replace(/AIza[0-9A-Za-z_\-]{20,}/g, "[API key hidden]")
+        // account identifiers some providers put in error messages (e.g. OpenRouter's "user_id")
+        .replace(/("user_id"\s*:\s*")[^"]*(")/g, "$1[account id hidden]$2")
+        .replace(/\buser_[A-Za-z0-9]{16,}\b/g, "[account id hidden]");
     }
 
     function collectSedgDiagnostics() {
