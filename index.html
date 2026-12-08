@@ -5131,6 +5131,23 @@ Important rules:
       "openrouter": 15
     };
 
+    // OpenRouter free models (ids ending in ":free") allow 20 requests per minute per account, so they are paced:
+    // one request every 3 seconds at most (retries included), with only a few in progress at once.
+    const FREE_MODEL_REQUEST_INTERVAL_MS = 3000;
+    const FREE_MODEL_CONCURRENCY = { initial: 2, max: 3 };
+    let _freeModelNextRequestAt = 0;
+
+    function isPacedFreeModel(cloudModelProvider, modelName) {
+      return cloudModelProvider === "openrouter" && /:free$/i.test(String(modelName || "").trim());
+    }
+
+    async function waitForFreeModelTurn() {
+      const now = Date.now();
+      const at = Math.max(now, _freeModelNextRequestAt);
+      _freeModelNextRequestAt = at + FREE_MODEL_REQUEST_INTERVAL_MS;
+      if (at > now) await new Promise(resolve => setTimeout(resolve, at - now));
+    }
+
     class AdaptiveRateLimiter {
       constructor(initial, max) {
         this.concurrency   = initial;
@@ -5651,6 +5668,9 @@ Important rules:
         }
 
         if (cloudModelProvider === "openrouter") {
+          if (isPacedFreeModel(cloudModelProvider, modelName)) {
+            return waitForFreeModelTurn().then(() => callOpenRouterChat(apiKey, modelName, contentParts, temperature, cacheOpts, effort));
+          }
           return callOpenRouterChat(apiKey, modelName, contentParts, temperature, cacheOpts, effort);
         }
 
@@ -6550,8 +6570,13 @@ Important rules:
       });
 
       const totalSamples = rows.length;
-      const initial = CLOUD_PROVIDER_CONCURRENCY[cloudModelProvider] || 5;
-      const max     = CLOUD_PROVIDER_MAX_CONCURRENCY[cloudModelProvider] || 10;
+      const pacedFreeModel = isPacedFreeModel(cloudModelProvider, modelName);
+      const initial = pacedFreeModel ? FREE_MODEL_CONCURRENCY.initial : (CLOUD_PROVIDER_CONCURRENCY[cloudModelProvider] || 5);
+      const max     = pacedFreeModel ? FREE_MODEL_CONCURRENCY.max : (CLOUD_PROVIDER_MAX_CONCURRENCY[cloudModelProvider] || 10);
+      const paceNote = pacedFreeModel
+        ? `<br>Free model: OpenRouter allows 20 requests per minute, so SEDG sends one request every 3 seconds.
+           This run takes at least about ${Math.max(1, Math.ceil(rows.length * FREE_MODEL_REQUEST_INTERVAL_MS / 60000))} minute(s).`
+        : "";
 
       // Prompt caching: no persona (every row of a condition sends the identical prompt), or Input persona with
       // "Optimize for Prompt Caching" ticked (persona moved to the end; rows were built with that order above)
@@ -6579,7 +6604,8 @@ Important rules:
           </div>
           <p>
             Each prompt is sent to ${escapeHTML(modelName)} as an independent conversation.
-            Starting at ${initial} concurrent requests, auto-scaling up based on your API tier.
+            ${pacedFreeModel ? "" : `Starting at ${initial} concurrent requests, auto-scaling up based on your API tier.`}
+            ${paceNote}
             ${cacheNote}
           </p>
 
@@ -7148,6 +7174,9 @@ COMMON ERRORS AND FIXES
 - HTTP 400 "unsupported parameter" / "temperature": reasoning models often accept only temperature 1; some models do
   not support a reasoning level (the app retries without it automatically).
 - HTTP 429: rate limit — the app waits and retries; for big runs use a higher usage tier or fewer samples.
+  Free OpenRouter models (":free") are paced at one request every 3 seconds (OpenRouter allows 20 a minute). A 429 with
+  "limit_source":"upstream_provider_shared_pool" means the free provider's capacity, shared by all OpenRouter users,
+  is busy: waiting helps; a paid version of the model avoids it.
 - "Failed to fetch" (cloud): network/VPN/ad-blocker blocking the provider, or browser extensions; try another browser.
 - HTTP 400 "... cannot be used with the chat/completions endpoint" (OpenRouter): the model doesn't write text (e.g. a
   "decisions", image, speech or embeddings model), so it can't answer surveys; pick a text model.
