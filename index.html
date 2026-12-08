@@ -1124,8 +1124,6 @@ Important rules:
       </div>
       <input type="file" id="humanDataUpload" accept=".xlsx" onchange="handleHumanDataUpload(event)">
       <div id="humanCompareBox"></div>
-
-      <div id="personaTransparencyBox"></div>
     </div>
 
     <!-- Community: Raise an issue (comments) · Join the conversation · Research using SEDG -->
@@ -4084,6 +4082,10 @@ Important rules:
             if (key === "Study Name")              config.studyName = val;
             else if (key === "Samples per Condition") config.sampleCount = val;
             else if (key === "Temperature")        config.temperature = val;
+            else if (key === "Random Seed") {
+              const seed = parseInt(val);
+              config.seed = isNaN(seed) ? "" : String(seed);
+            }
             else if (key === "Number of Images")   config.imageCount = parseInt(val) || 0;
             else if (key === "Number of Audio Files") config.audioCount = parseInt(val) || 0;
             else if (key === "Number of Videos")   config.videoCount = parseInt(val) || 0;
@@ -4207,6 +4209,7 @@ Important rules:
       document.getElementById("studyName").value = config.studyName || "";
       document.getElementById("sampleCount").value = config.sampleCount || "";
       document.getElementById("temperature").value = config.temperature || "0";
+      if (config.seed !== undefined) document.getElementById("seedInput").value = config.seed;
 
       // Older Study Info files have no Reasoning Effort line: keep the current selection. Otherwise the level is
       // applied once the matching model is selected (provider and model are not part of the Study Info file).
@@ -4357,6 +4360,7 @@ Important rules:
         new Paragraph({ text: `LLM Provider: ${providerLabel}` }),
         new Paragraph({ text: `Model: ${modelName}` }),
         new Paragraph({ text: `Temperature: ${temperature}` }),
+        new Paragraph({ text: `Random Seed: ${getSeed()}` }),
         new Paragraph({ text: `Number of Conditions: ${conditionCount}` }),
         new Paragraph({ text: `Samples per Condition: ${sampleCount}` }),
         new Paragraph({ text: `Total Samples: ${totalSamples}` }),
@@ -6071,25 +6075,6 @@ Important rules:
       }
     }
 
-    // Feature 16 — persona demographic transparency
-    // ponytail: persona records here only ever carry {pid, persona_summary} (free text) — see
-    // loadDefaultPersonaPool() and readPersonaSheet() — no structured demographic fields exist to tabulate,
-    // so we point users at the source dataset instead of parsing demographics out of free text.
-    function renderPersonaTransparency() {
-      const box = document.getElementById("personaTransparencyBox");
-      if (!box) return;
-
-      box.innerHTML = `
-        <div class="note" style="margin-top:20px;">
-          <b>Persona composition:</b> default personas for this run are sampled from the HuggingFace dataset
-          <a href="https://huggingface.co/datasets/LLM-Digital-Twin/Twin-2K-500" target="_blank" rel="noopener">LLM-Digital-Twin/Twin-2K-500</a>.
-          Persona records here only expose a free-text summary (no structured age/gender/etc. fields), so
-          check the dataset page directly for its demographic composition before drawing conclusions about
-          who is represented in this run.
-        </div>
-      `;
-    }
-
     function renderAnalysisPanel() {
       const section = document.getElementById("analysisSection");
       if (!section || cloudGenerationRows.length === 0) return;
@@ -6097,7 +6082,6 @@ Important rules:
       section.hidden = false;
       const questionNumbers = getExistingQuestionNumbers();
       renderBiasDiagnostics(cloudGenerationRows, questionNumbers);
-      renderPersonaTransparency();
     }
 
     // Fallback when the Excel file can't be built (e.g. a cell over Excel's 32,767-character limit,
