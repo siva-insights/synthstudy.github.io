@@ -862,7 +862,7 @@
           </button>
           <span class="tooltip" style="font-size:13px;color:#64748b;cursor:help;">?
             <span class="tooltip-text" style="min-width:220px;">
-              Upload a <strong>Download Study Info</strong> (.docx) file to restore all study fields automatically, including uploaded images (audio and video files need to be uploaded again). Condition codes, persona order, and stimuli assignment will reset to defaults.
+              Upload a <strong>Download Study Info</strong> (.docx) file to restore all study fields automatically, including uploaded images (audio and video files need to be uploaded again). Condition codes will reset to defaults.
             </span>
           </span>
           <input type="file" id="studyInfoUploadInput" accept=".docx" style="display:none"
@@ -4101,6 +4101,8 @@ Important rules:
                 config.personaDataset = Object.entries(PREDEFINED_PERSONA_DATASETS).find(([, d]) => val.includes(d.name))?.[0] || "toubia";
               }
             }
+            else if (key === "Stimuli Assignment")        config.stimuliAssignment = val;
+            else if (key === "Persona Assignment Method") config.personaAssignment = val;
             else if (key === "Prompt Caching") {
               config.promptCaching = /^On/.test(val) ? true : /^Off/.test(val) ? false : undefined;
             }
@@ -4227,6 +4229,10 @@ Important rules:
 
       document.getElementById("conditionCount").value = config.conditions.length || 1;
       showConditionInputs({ fresh: true });
+      const stimuliAssignmentValue = config.stimuliAssignment ? optionValueForLabel("stimuliAssignment", config.stimuliAssignment) : "";
+      if (stimuliAssignmentValue) document.getElementById("stimuliAssignment").value = stimuliAssignmentValue;
+      const personaAssignmentValue = config.personaAssignment ? optionValueForLabel("personaOrder", config.personaAssignment) : "";
+      if (personaAssignmentValue) document.getElementById("personaOrder").value = personaAssignmentValue;
       for (let i = 0; i < config.conditions.length; i++) {
         const nameEl = document.getElementById(`condition${i + 1}Name`);
         const stimEl = document.getElementById(`condition${i + 1}Stimuli`);
@@ -4319,6 +4325,18 @@ Important rules:
       return { data, mimeType, name, docxType: DOCX_IMAGE_TYPES[mimeType], width, height };
     }
 
+    // The visible label of a dropdown's current choice, e.g. "Non-randomly (in order)"
+    function selectedOptionText(selectId) {
+      const select = document.getElementById(selectId);
+      return select?.options[select.selectedIndex]?.text.trim() || "";
+    }
+
+    // Finds the option whose label matches text from a Study Info file; "" when none does
+    function optionValueForLabel(selectId, label) {
+      const options = [...(document.getElementById(selectId)?.options || [])];
+      return options.find(o => o.text.trim().toLowerCase() === String(label || "").trim().toLowerCase())?.value || "";
+    }
+
     async function downloadStudyInfo() {
       if (!window.docx) {
         alert("Word document export is not available. Please check your internet connection and try again.");
@@ -4364,7 +4382,9 @@ Important rules:
         new Paragraph({ text: `Number of Conditions: ${conditionCount}` }),
         new Paragraph({ text: `Samples per Condition: ${sampleCount}` }),
         new Paragraph({ text: `Total Samples: ${totalSamples}` }),
+        new Paragraph({ text: `Stimuli Assignment: ${selectedOptionText("stimuliAssignment") || "Randomly"}` }),
         new Paragraph({ text: `Persona Source: ${personaLabel}` }),
+        new Paragraph({ text: `Persona Assignment Method: ${personaSelection === "none" ? "Not applicable (no persona)" : (selectedOptionText("personaOrder") || "Randomly")}` }),
         new Paragraph({ text: `Prompt Caching: ${personaSelection === "none" ? "Not applicable (no persona)"
           : selectedProvider?.value !== "cloud" ? "Not applicable (local model)"
           : document.getElementById("personaCacheOptIn")?.checked ? "On (the respondent persona is placed at the end of each prompt)"
