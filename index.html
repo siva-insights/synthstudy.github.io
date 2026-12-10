@@ -425,13 +425,22 @@
     /* Section menu */
     html { scroll-behavior: smooth; }
     .sedg-nav { position: sticky; top: 0; z-index: 900; background: #fff; border-bottom: 1px solid #e2e8f0; box-shadow: 0 2px 8px rgba(15,23,42,0.06); }
-    .sedg-nav-inner { max-width: 910px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 8px 16px; box-sizing: border-box; }
+    .sedg-nav-inner { max-width: 1240px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 8px 16px; box-sizing: border-box; }
     .sedg-nav-brand { font-weight: 800; color: #1e3a8a; text-decoration: none; font-size: 18px; letter-spacing: .02em; flex: none; }
     .sedg-nav-links { display: flex; gap: 4px; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: none; }
     .sedg-nav-links::-webkit-scrollbar { display: none; }
     .sedg-nav-links a { flex: none; padding: 6px 10px; border-radius: 6px; color: #1e3a8a; text-decoration: none; font-size: 14px; font-weight: 600; white-space: nowrap; }
     .sedg-nav-links a:hover, .sedg-nav-links a:focus-visible { background: #eff6ff; }
-    .container > .site-metrics { position: static; display: table; margin: -14px 0 6px auto; box-shadow: none; }
+    .sedg-nav .site-metrics { position: static; flex: none; margin: 0; padding: 4px 10px; box-shadow: none; white-space: nowrap; }
+    .sedg-nav-community { position: relative; flex: none; }
+    .sedg-nav-menu-btn { margin: 0; padding: 6px 10px; background: transparent; color: #1e3a8a; border: none; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .sedg-nav-menu-btn:hover, .sedg-nav-menu-btn[aria-expanded="true"] { background: #eff6ff; }
+    .sedg-nav-menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 210px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 8px 24px rgba(15,23,42,0.12); padding: 6px; z-index: 950; }
+    .sedg-nav-menu[hidden] { display: none; }
+    .sedg-nav-menu button { display: block; width: 100%; margin: 0; padding: 8px 10px; text-align: left; background: transparent; color: #1e293b; border: none; border-radius: 6px; font-size: 14px; cursor: pointer; }
+    .sedg-nav-menu button:hover, .sedg-nav-menu button:focus-visible { background: #eff6ff; color: #1e3a8a; }
+    #commentsSection { scroll-margin-top: 64px; }
+    @media (max-width: 1000px) { .sedg-nav .site-metrics { display: none; } }
     #secLlmSetup, #secStudySetup, #conditionFields, #secQuestions, #secInstructions, #inputEstimateBox { scroll-margin-top: 64px; }
 
 
@@ -606,12 +615,18 @@
         <a href="#secInstructions" onclick="return jumpToSection(event, 'secInstructions')">LLM Instructions</a>
         <a href="#inputEstimateBox" onclick="return jumpToSection(event, 'inputEstimateBox')">Response Generation</a>
       </div>
+      <div class="sedg-nav-community">
+        <button type="button" id="communityMenuBtn" class="sedg-nav-menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="communityMenu" onclick="toggleCommunityMenu()">Community ▾</button>
+        <div id="communityMenu" class="sedg-nav-menu" role="menu" hidden>
+          <button type="button" role="menuitem" onclick="openCommunityFromMenu('issue')">Raise an issue</button>
+          <button type="button" role="menuitem" onclick="openCommunityFromMenu('conversation')">Join the conversation</button>
+          <button type="button" role="menuitem" onclick="openCommunityFromMenu('research')">Research using SEDG</button>
+        </div>
+      </div>
+      <div id="siteMetrics" class="site-metrics" title="Page views and synthetic responses generated with SEDG">-- views · -- responses</div>
     </div>
   </nav>
   <div class="container">
-    <div id="siteMetrics" class="site-metrics">
-      Page views: -- · Synthetic responses generated: --
-    </div>
     <h1>Synthetic Experimental Data Generator (SEDG) <span style="font-size:0.5em;color:#ef4444;font-weight:600;vertical-align:middle;">PILOT VERSION</span></h1>
 
     <!-- ponytail: dismissible ethical-use banner, session-only dismiss (no localStorage) -->
@@ -1594,9 +1609,8 @@ Important rules:
           }
         });
     
-        metricsBox.innerHTML = `
-          Page views: ${formatMetricNumber(pageViews)} · Synthetic responses generated: ${formatMetricNumber(syntheticResponsesGenerated)}
-        `;
+        metricsBox.textContent = `${formatMetricNumber(pageViews)} views · ${formatMetricNumber(syntheticResponsesGenerated)} responses`;
+        metricsBox.title = `Page views: ${formatMetricNumber(pageViews)} · Synthetic responses generated: ${formatMetricNumber(syntheticResponsesGenerated)}`;
                 
       } catch (error) {
         console.error("Could not load site metrics:", error);
@@ -4056,6 +4070,31 @@ Important rules:
       const filename = `SEDG_preview_${rows.length}_samples_${formatTimestampForFilename()}.xlsx`;
       XLSX.writeFile(workbook, filename);
     }
+
+    // Community menu in the top bar: opens the community section at the chosen tab
+    function toggleCommunityMenu(open) {
+      const menu = document.getElementById("communityMenu");
+      const button = document.getElementById("communityMenuBtn");
+      if (!menu || !button) return;
+      const show = open ?? menu.hidden;
+      menu.hidden = !show;
+      button.setAttribute("aria-expanded", String(show));
+      if (show) menu.querySelector("button")?.focus();
+    }
+
+    function openCommunityFromMenu(tab) {
+      toggleCommunityMenu(false);
+      if (typeof showCommunityTab === "function") showCommunityTab(tab);
+      const section = document.getElementById("commentsSection");
+      section?.scrollIntoView({ behavior: "smooth", block: "start" });
+      // The conversation and research tabs load their lists after opening, which makes the page longer: scroll again
+      setTimeout(() => {
+        if (section && Math.abs(section.getBoundingClientRect().top - 64) > 24) section.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 800);
+    }
+
+    document.addEventListener("click", (e) => { if (!e.target.closest?.(".sedg-nav-community")) toggleCommunityMenu(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.getElementById("communityMenu")?.hidden) { toggleCommunityMenu(false); document.getElementById("communityMenuBtn")?.focus(); } });
 
     // Section menu: jump to a section (Stimuli appears once conditions are entered; until then, Study Setup)
     function jumpToSection(event, id) {
