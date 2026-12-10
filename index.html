@@ -7,7 +7,7 @@
   <meta name="description" content="SEDG helps behavioral researchers generate synthetic participant responses with local and cloud LLMs, so stimuli, survey items and predictions can be piloted before human-subject data collection.">
   <meta name="theme-color" content="#ffffff">
   <meta name="color-scheme" content="light">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%234f46e5'/%3E%3Ccircle cx='12.5' cy='13' r='4.2' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='19.5' cy='13' r='4.2' fill='none' stroke='%23c7d2fe' stroke-width='2'/%3E%3Cpath d='M6.5 24.5c1.2-3.2 3.4-4.8 6-4.8s4.8 1.6 6 4.8' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M19.5 19.7c2.6 0 4.8 1.6 6 4.8' fill='none' stroke='%23c7d2fe' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232346c4'/%3E%3Ccircle cx='12.5' cy='13' r='4.2' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='19.5' cy='13' r='4.2' fill='none' stroke='%23b9cbf5' stroke-width='2'/%3E%3Cpath d='M6.5 24.5c1.2-3.2 3.4-4.8 6-4.8s4.8 1.6 6 4.8' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M19.5 19.7c2.6 0 4.8 1.6 6 4.8' fill='none' stroke='%23b9cbf5' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="preload" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.2.5/files/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <style>
@@ -28,10 +28,21 @@
       src: url(https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.2.5/files/inter-latin-ext-wght-normal.woff2) format("woff2-variations");
       unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
     }
-    @font-face {
-      font-family: "Inter Fallback"; src: local("Arial"), local("Helvetica Neue"), local("Helvetica");
-      ascent-override: 90.2%; descent-override: 22.48%; line-gap-override: 0%; size-adjust: 107.4%;
-    }
+    /* Metric-matched fallback: Arial (or its metric twin Liberation Sans / Arimo) scaled per weight range so each line
+       of text takes the same width and height as Inter. Width ratios were measured against Inter Variable at each weight
+       the page uses; ascent/descent are Inter's (0.96875 / 0.2412 em) divided by the size-adjust. */
+    @font-face { font-family: "Inter Fallback"; font-weight: 100 474; src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("LiberationSans"), local("Arimo");
+      size-adjust: 106.85%; ascent-override: 90.66%; descent-override: 22.57%; line-gap-override: 0%; }
+    @font-face { font-family: "Inter Fallback"; font-weight: 475 524; src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("LiberationSans"), local("Arimo");
+      size-adjust: 107.26%; ascent-override: 90.32%; descent-override: 22.49%; line-gap-override: 0%; }
+    @font-face { font-family: "Inter Fallback"; font-weight: 525 574; src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("LiberationSans"), local("Arimo");
+      size-adjust: 107.74%; ascent-override: 89.92%; descent-override: 22.39%; line-gap-override: 0%; }
+    @font-face { font-family: "Inter Fallback"; font-weight: 575 624; src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("LiberationSans-Bold"), local("Arimo Bold");
+      size-adjust: 101.01%; ascent-override: 95.91%; descent-override: 23.88%; line-gap-override: 0%; }
+    @font-face { font-family: "Inter Fallback"; font-weight: 625 674; src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("LiberationSans-Bold"), local("Arimo Bold");
+      size-adjust: 101.47%; ascent-override: 95.47%; descent-override: 23.77%; line-gap-override: 0%; }
+    @font-face { font-family: "Inter Fallback"; font-weight: 675 900; src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("LiberationSans-Bold"), local("Arimo Bold");
+      size-adjust: 101.91%; ascent-override: 95.06%; descent-override: 23.67%; line-gap-override: 0%; }
 
     :root {
       /* Type */
@@ -47,27 +58,31 @@
       --border: #e4e7ec;
       --border-strong: #d0d5dd;
       --border-hover: #b6bdc8;
+      /* Form-control boundaries: at least 3:1 against white and --surface-2 (WCAG 1.4.11) */
+      --control-border: #848d9e;
+      --control-border-hover: #667085;
       --text: #101828;
       --text-2: #344054;
       --text-3: #475467;
       --text-4: #667085;
-      --placeholder: #7b8494;
+      --placeholder: #667085;   /* 4.97:1 on white, 4.76:1 on --surface-2 */
 
-      /* Accent (calm indigo) */
-      --accent: #4f46e5;
-      --accent-hover: #4338ca;
-      --accent-press: #3730a3;
-      --accent-soft: #eef2ff;
-      --accent-soft-2: #e0e7ff;
-      --accent-border: #c7d2fe;
-      --accent-text: #4338ca;
-      --ring: 0 0 0 3px rgba(79, 70, 229, 0.22);
+      /* Accent: a deep scholarly blue that continues SEDG's navy/blue identity.
+         White on --accent 7.65:1, --accent on white 7.65:1, --accent on --accent-soft 6.9:1 (all pass AA). */
+      --accent: #2346c4;
+      --accent-hover: #1d3aa6;
+      --accent-press: #182f88;
+      --accent-soft: #eef3fd;
+      --accent-soft-2: #dde6fb;
+      --accent-border: #b9cbf5;
+      --accent-text: #2346c4;
+      --ring: 0 0 0 3px rgba(35, 70, 196, 0.24);
 
       /* Semantic */
       --success: #067647; --success-bg: #ecfdf3; --success-border: #abefc6; --success-solid: #12b76a;
       --warn: #b54708;    --warn-bg: #fffaeb;    --warn-border: #fedf89;    --warn-solid: #f79009;
       --danger: #b42318;  --danger-bg: #fef3f2;  --danger-border: #fecdca;  --danger-solid: #d92d20;
-      --info: #3538cd;    --info-bg: #eef2ff;    --info-border: #c7d2fe;
+      --info: #1d3aa6;    --info-bg: #eef3fd;    --info-border: #b9cbf5;
 
       /* Space, radius, shadow */
       --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px;
@@ -86,7 +101,7 @@
       --header-h: 60px;
       --content-w: 880px;
     }
-    @media (max-width: 860px) { :root { --header-h: 104px; } }
+    @media (max-width: 600px) { :root { --header-h: 104px; } }
 
     /* ---------- Base ---------- */
     *, *::before, *::after { box-sizing: border-box; }
@@ -115,6 +130,13 @@
     img, video, audio { max-width: 100%; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
     ::selection { background: var(--accent-soft-2); }
+    .skip-link {
+      position: fixed; left: 12px; top: 10px; z-index: 2000; padding: 9px 14px; border-radius: var(--r-sm);
+      background: var(--text); color: #fff; font-size: var(--text-md); font-weight: 600; text-decoration: none;
+      transform: translateY(calc(-100% - 16px));
+    }
+    .skip-link:not(:focus) { clip-path: inset(50%); width: 1px; height: 1px; padding: 0; overflow: hidden; white-space: nowrap; }
+    .skip-link:focus { transform: none; color: #fff; outline: 2px solid var(--accent); outline-offset: 2px; }
 
     /* ---------- Form controls ---------- */
     label { display: block; margin: 0 0 6px; font-size: var(--text-md); font-weight: 550; color: var(--text-2); line-height: 1.4; }
@@ -122,7 +144,7 @@
       display: block; width: 100%; min-height: 40px; margin: 0;
       padding: 9px 12px;
       font: inherit; font-size: var(--text-base); line-height: 1.4; color: var(--text);
-      background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+      background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--r-sm);
       box-shadow: var(--shadow-xs);
       font-variant-numeric: tabular-nums;
     }
@@ -132,9 +154,9 @@
     }
     @media (hover: hover) and (pointer: fine) {
       input[type="text"]:hover:not(:focus):not([readonly]), input[type="number"]:hover:not(:focus):not([readonly]),
-      input[type="password"]:hover:not(:focus), textarea:hover:not(:focus), select:hover:not(:focus) { border-color: var(--border-hover); }
+      input[type="password"]:hover:not(:focus), textarea:hover:not(:focus), select:hover:not(:focus) { border-color: var(--control-border-hover); }
     }
-    input[readonly] { background: var(--surface-2); color: var(--text-2); font-weight: 600; box-shadow: none; }
+    input[readonly] { background: var(--surface-2); color: var(--text-2); font-weight: 600; box-shadow: none; border-color: var(--border-strong); }
     textarea { min-height: 96px; resize: vertical; line-height: 1.55; }
     select {
       appearance: none; -webkit-appearance: none;
@@ -142,14 +164,24 @@
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%23667085' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
       background-repeat: no-repeat; background-position: right 12px center; background-size: 16px;
     }
-    input[type="file"] { display: block; max-width: 100%; font: inherit; font-size: var(--text-md); color: var(--text-3); }
+    /* File inputs: one treatment everywhere (a dashed drop row with a real button) */
+    input[type="file"] {
+      display: block; width: 100%; max-width: 100%; margin: 0; padding: 7px;
+      font: inherit; font-size: var(--text-sm); color: var(--text-3); line-height: 1.4;
+      background: var(--surface-2); border: 1px dashed var(--control-border); border-radius: var(--r-md);
+      cursor: pointer; text-overflow: ellipsis;
+    }
     input[type="file"]::file-selector-button {
-      margin-right: 12px; padding: 7px 14px; min-height: 36px;
-      font: inherit; font-size: var(--text-md); font-weight: 550; color: var(--text-2);
-      background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+      margin-right: 12px; padding: 6px 14px; min-height: 34px;
+      font: inherit; font-size: var(--text-sm); font-weight: 600; color: var(--text-2);
+      background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--r-sm);
       box-shadow: var(--shadow-xs); cursor: pointer;
     }
-    @media (hover: hover) and (pointer: fine) { input[type="file"]::file-selector-button:hover { background: var(--surface-2); border-color: var(--border-hover); } }
+    input[type="file"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    @media (hover: hover) and (pointer: fine) {
+      input[type="file"]:hover { border-color: var(--control-border-hover); }
+      input[type="file"]:hover::file-selector-button { background: var(--surface-3); color: var(--text); }
+    }
     input, select, textarea { font-family: inherit; }
     input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
     input.input-invalid { border-color: var(--danger-solid) !important; box-shadow: 0 0 0 3px rgba(217, 45, 32, 0.14); }
@@ -161,7 +193,7 @@
     input.switch {
       appearance: none; -webkit-appearance: none; position: relative; flex: none;
       width: 40px; height: 24px; margin: 0; border-radius: var(--r-full);
-      background: #cdd2da; cursor: pointer; vertical-align: middle;
+      background: var(--control-border); cursor: pointer; vertical-align: middle;
     }
     input.switch::before {
       content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%;
@@ -211,6 +243,7 @@
     /* ---------- App header (section nav) ---------- */
     .sedg-nav {
       position: sticky; top: 0; z-index: 900;
+      container: sedgnav / inline-size;   /* header pieces adapt to the bar's own width, so they also adapt when the help chat narrows the page */
       background: rgba(255, 255, 255, 0.88);
       -webkit-backdrop-filter: saturate(180%) blur(14px); backdrop-filter: saturate(180%) blur(14px);
       border-bottom: 1px solid var(--border);
@@ -218,7 +251,7 @@
     @media (prefers-reduced-transparency: reduce) { .sedg-nav { background: #fff; backdrop-filter: none; -webkit-backdrop-filter: none; } }
     .sedg-nav-inner {
       max-width: 1400px; margin: 0 auto; min-height: 60px; padding: 0 24px;
-      display: flex; align-items: center; gap: 20px;
+      display: flex; align-items: center; gap: 16px;
     }
     .sedg-nav-brand {
       flex: none; display: inline-flex; align-items: center; gap: 10px;
@@ -232,12 +265,12 @@
     }
     .sedg-nav-links::-webkit-scrollbar { display: none; }
     .sedg-nav-links a {
-      flex: none; display: inline-flex; align-items: center; gap: 7px;
-      min-height: 36px; padding: 6px 9px; border-radius: var(--r-sm);
+      flex: none; display: inline-flex; align-items: center; gap: 6px;
+      min-height: 36px; padding: 6px 8px; border-radius: var(--r-sm);
       color: var(--text-3); text-decoration: none; font-size: var(--text-md); font-weight: 550; white-space: nowrap;
     }
     .nav-step {
-      display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px;
+      display: inline-grid; place-items: center; width: 19px; height: 19px; border-radius: 6px;
       background: var(--surface-3); color: var(--text-3); font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums;
     }
     .sedg-nav-links a[aria-current="true"] { color: var(--accent-text); background: var(--accent-soft); }
@@ -253,6 +286,7 @@
     .sedg-nav-menu-btn { min-height: 36px; padding: 6px 10px 6px 12px; gap: 6px; }
     .sedg-nav-menu-btn .chev { transition: transform 160ms var(--ease-out); }
     .sedg-nav-menu-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
+    .sedg-nav-menu-btn.is-current { color: var(--accent-text); border-color: var(--accent-border); background: var(--accent-soft); }
     .sedg-nav-menu {
       position: absolute; right: 0; top: calc(100% + 8px); z-index: 950; min-width: 240px; padding: 6px;
       background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-pop);
@@ -268,11 +302,18 @@
     .sedg-nav-menu button svg { color: var(--text-4); }
     .sedg-nav-menu button:focus-visible { outline-offset: -2px; background: var(--surface-3); }
     @media (hover: hover) and (pointer: fine) { .sedg-nav-menu button:hover { background: var(--surface-3); color: var(--text); } }
-    @media (max-width: 1180px) and (min-width: 861px) { .nav-step { display: none; } }
-    @media (min-width: 1100px) { body.sedg-help-open .sedg-nav .site-metrics, body.sedg-help-open .nav-step { display: none; } }
-    @media (max-width: 1100px) { .sedg-nav .site-metrics { display: none; } }
-    @media (max-width: 860px) {
-      .sedg-nav-inner { flex-wrap: wrap; gap: 0 12px; padding: 0 12px; min-height: 0; }
+    /* Header adaptation, measured against the bar's width: the views pill goes first, then the step numbers;
+       below that the step links scroll sideways under an edge fade. One row down to 601px, two rows on phones. */
+    @container sedgnav (max-width: 1259px) { .site-metrics { display: none; } }
+    @container sedgnav (max-width: 1079px) { .sedg-nav-links a { padding: 6px 6px; gap: 5px; font-size: 13.5px; } .sedg-nav-inner { padding: 0 16px; } }
+    @container sedgnav (max-width: 1029px) { .nav-step { display: none; } }
+    @container sedgnav (max-width: 980px) { .sedg-nav-links { justify-content: flex-start; } .sedg-nav-inner { gap: 12px; } }
+    @media (max-width: 1100px) { .sedg-nav-end { padding-right: 52px; } }
+    @media (max-width: 1100px) and (min-width: 601px) { .nav-step { display: none; } }
+    @media (max-width: 860px) { .sedg-nav-inner { padding: 0 12px; } }
+    @media (max-width: 600px) {
+      .sedg-nav .sedg-nav-links .nav-step { display: inline-grid; }   /* the phone step row scrolls, so the numbers stay */
+      .sedg-nav-inner { flex-wrap: wrap; gap: 0 12px; min-height: 0; }
       .sedg-nav-brand { min-height: 56px; }
       .sedg-nav-end { margin-left: auto; }
       .sedg-nav-links {
@@ -280,13 +321,18 @@
         margin: 0 -12px; padding: 0 12px 8px; scroll-padding-inline: 12px;
       }
     }
+    /* Rows that scroll sideways get an edge fade on the side that has more content (classes set by the sedg-ui script) */
+    .fade-end { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+    .fade-start { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px); mask-image: linear-gradient(to right, transparent, #000 36px); }
+    .fade-start.fade-end { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
 
     /* ---------- Workspace ---------- */
     .container { max-width: calc(var(--content-w) + 48px); margin: 0 auto; padding: 36px 24px 72px; }
-    .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 20px; }
+    .page-head { margin-bottom: 24px; }
+    .page-eyebrow { margin: 0 0 8px; font-size: var(--text-sm); font-weight: 600; letter-spacing: 0.01em; color: var(--accent-text); }
     .page-head h1 { font-size: var(--text-2xl); line-height: 1.15; font-weight: 700; letter-spacing: -0.025em; }
-    .page-lead { margin: 10px 0 0; max-width: 62ch; color: var(--text-3); font-size: 15.5px; line-height: 1.6; }
-    .cite-button-wrap { flex: none; padding-top: 2px; }
+    .page-lead { margin: 12px 0 0; max-width: 640px; color: var(--text-3); font-size: 15.5px; line-height: 1.6; }
+    .cite-button-wrap { margin-top: 16px; }
     .page-head-text { min-width: 0; }
 
     /* Panels: one per step */
@@ -310,7 +356,11 @@
     .panel-eyebrow { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.05em; color: var(--text-4); }
 
     /* Sub-panels that continue step 1 (local / cloud) */
-    .panel-sub { margin-top: 10px; position: relative; transition: opacity var(--dur-panel) var(--ease-out), transform var(--dur-panel) var(--ease-out); }
+    .panel-sub { margin-top: 12px; position: relative; transition: opacity var(--dur-panel) var(--ease-out), transform var(--dur-panel) var(--ease-out); }
+    /* A short connector from step 1's badge down to the 1.1 badge makes the branch explicit */
+    .panel-sub::before { content: ""; position: absolute; left: 38px; top: -13px; width: 2px; height: 12px; background: var(--accent-border); border-radius: 1px; }
+    .step-num.is-sub { width: 30px; font-size: 12.5px; letter-spacing: -0.02em; background: #fff; }
+    .panel-kicker { display: block; margin-bottom: 1px; font-size: var(--text-xs); font-weight: 600; color: var(--text-4); letter-spacing: 0.01em; }
     @starting-style { .panel-sub { opacity: 0; transform: translateY(-4px); } }
 
     /* Field layout */
@@ -356,7 +406,7 @@
     .option-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .option-card {
       position: relative; display: flex; align-items: flex-start; gap: 12px; margin: 0;
-      padding: 16px 44px 16px 16px; min-height: 96px;
+      padding: 16px; min-height: 96px;
       background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-lg);
       cursor: pointer; font-weight: 400; color: var(--text-3);
       transition: transform var(--dur-press) var(--ease-out);
@@ -366,17 +416,17 @@
     .option-card:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
     .option-card:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
     .option-card input[type="radio"] {
-      appearance: none; -webkit-appearance: none; position: absolute; top: 16px; right: 16px; margin: 0;
-      width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--border-strong); background: #fff; cursor: pointer;
+      appearance: none; -webkit-appearance: none; flex: none; margin: 2px 0 0;
+      width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--control-border); background: #fff; cursor: pointer;
     }
     .option-card input[type="radio"]:checked { border: 5px solid var(--accent); }
     .option-card input[type="radio"]:focus-visible { outline: none; }
     .option-icon {
-      flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px;
-      background: var(--surface-3); color: var(--text-2);
+      flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin: -6px 0 0 auto; border-radius: 10px;
+      background: var(--surface-3); color: var(--text-3);
     }
     .option-card:has(input:checked) .option-icon { background: #fff; color: var(--accent); box-shadow: 0 0 0 1px var(--accent-border); }
-    .option-body { min-width: 0; display: block; }
+    .option-body { flex: 1; min-width: 0; display: block; }
     .option-title { display: block; color: var(--text); font-weight: 600; font-size: var(--text-base); line-height: 1.4; }
     .option-desc { display: block; margin-top: 3px; font-size: var(--text-sm); line-height: 1.5; color: var(--text-3); }
 
@@ -448,6 +498,11 @@
       transition: opacity var(--dur-pop) var(--ease-out), transform var(--dur-pop) var(--ease-out), visibility 0s;
     }
     .tooltip[data-instant] .tooltip-text { transition-duration: 0s; }
+    .tooltip.is-open .tooltip-text { pointer-events: auto; }
+    .tooltip-text a { color: #b9cbf5; }
+    /* The sedg-ui script wraps a label's last word and its "?" in .tt-glue so the "?" never wraps onto a line of its own */
+    .tt-glue { white-space: nowrap; }
+    .tt-glue .tooltip-text { white-space: normal; }
     .cost-explain .tooltip-text { max-width: min(460px, calc(100vw - 24px)); }
 
     /* Load Study Config: the "?" fills like a progress ring while a file loads */
@@ -465,6 +520,12 @@
     .question-card:first-child { margin-top: 0; }
     .question-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; min-height: 32px; }
     .question-header > label { margin: 0; display: flex; align-items: center; gap: 10px; font-size: var(--text-base); font-weight: 650; color: var(--text); min-width: 0; }
+    .question-header > label:has(.token) { display: block; }
+    .token {
+      display: inline-block; padding: 1px 6px; border-radius: 5px; vertical-align: 1px;
+      background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-border);
+      font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; line-height: 1.5;
+    }
     .item-index {
       flex: none; display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 6px; border-radius: 6px;
       background: var(--surface-3); color: var(--text-3); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums;
@@ -509,7 +570,9 @@
 
     /* Media (images, audio, video) */
     .media-card { margin-top: 16px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); }
-    .media-card-head { padding: 12px 16px 0; font-size: var(--text-md); font-weight: 600; color: var(--text); }
+    .media-card-head { padding: 14px 16px 12px; border-bottom: 1px solid var(--border); }
+    .media-card-title { display: flex; align-items: center; gap: 8px; font-size: var(--text-md); font-weight: 650; color: var(--text); line-height: 1.4; }
+    .media-card-title .icon { color: var(--text-4); }
     .media-card-head .hint { margin: 2px 0 0; font-weight: 400; }
     .media-row { padding: 12px 16px; }
     .media-row + .media-row { border-top: 1px solid var(--border); }
@@ -517,9 +580,9 @@
     .media-row-main label { flex: 1; margin: 0; display: flex; align-items: center; gap: 10px; color: var(--text-2); }
     .media-row-main label .icon { color: var(--text-4); }
     .media-row-main input[type="number"] { flex: none; width: 96px; }
-    .upload-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); }
+    .upload-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; }
     .upload-row label { margin: 0; flex: 0 0 auto; min-width: 120px; font-size: var(--text-sm); }
-    .upload-row input[type="file"] { flex: 1 1 200px; min-width: 0; }
+    .upload-row input[type="file"] { flex: 1 1 220px; width: auto; min-width: 0; background: var(--surface); }
     .media-restore-note { margin: 6px 0 0; font-size: var(--text-sm); color: var(--text-3); }
     .media-restore-note.ok { color: var(--success); }
     .media-restore-note.warn { color: var(--warn); }
@@ -542,19 +605,23 @@
     }
     .input-estimate-box::before {
       content: ""; position: absolute; left: 16px; top: 15px; width: 22px; height: 22px; border-radius: 6px;
-      background: var(--accent-soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%234338ca' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6'/%3E%3C/svg%3E") center / 14px no-repeat;
+      background: var(--accent-soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%232346c4' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6'/%3E%3C/svg%3E") center / 14px no-repeat;
     }
     .input-estimate-box strong { font-size: var(--text-base); color: var(--text); font-variant-numeric: tabular-nums; }
     .est-meta { display: block; font-size: var(--text-xs); color: var(--text-3); line-height: 1.5; margin: 2px 0 4px; }
     .est-ok { color: var(--success); font-weight: 550; }
     .est-warn { color: var(--danger); font-weight: 550; }
     .est-muted { color: var(--text-3); }
+    .est-status { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; font-size: var(--text-md); }
+    .est-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-4); transform: translateY(-1px); }
+    .est-status.est-ok::before { background: var(--success-solid); }
+    .est-status.est-warn::before { display: none; }
     .muted { color: var(--text-3); }
 
     .cost-estimate-panel { margin-top: 12px; padding: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); color: var(--text-2); }
     .cost-estimate-title { display: flex; align-items: center; gap: 8px; font-weight: 650; color: var(--text); font-size: var(--text-base); }
     .cost-estimate-title .icon { color: var(--text-4); }
-    .cost-estimate-intro { margin: 4px 0 16px; font-size: var(--text-sm); color: var(--text-3); max-width: 70ch; }
+    .cost-estimate-intro { margin: 4px 0 16px; font-size: var(--text-sm); color: var(--text-3); max-width: 560px; }
     .cost-group-label { margin: 0 0 8px; font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-4); }
     .cost-factors { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); gap: 12px; margin-bottom: 16px; }
     .cost-factors label { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; margin: 0; font-size: var(--text-sm); font-weight: 500; color: var(--text-3); }
@@ -564,7 +631,7 @@
     .cost-source.missing { color: var(--warn); }
     #costEstimateResult { padding-top: 14px; border-top: 1px solid var(--border); }
     #costEstimateResult:empty { display: none; }
-    .cost-breakdown { width: 100%; border-collapse: collapse; font-size: var(--text-sm); margin: 0 0 12px; }
+    .cost-breakdown { width: 100%; border-collapse: collapse; font-size: var(--text-sm); margin: 0 0 12px; font-variant-numeric: tabular-nums; }
     .cost-breakdown td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; color: var(--text-3); }
     .cost-breakdown td:first-child { padding-left: 0; color: var(--text-2); white-space: nowrap; }
     .cost-breakdown td:last-child { padding-right: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text); font-weight: 550; }
@@ -578,6 +645,8 @@
       margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border);
     }
     .action-secondary { display: flex; flex-wrap: wrap; gap: 8px; }
+    .run-outcome { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; font-size: var(--text-sm); line-height: 1.5; color: var(--text-3); }
+    .run-outcome .icon { flex: none; margin-top: 1px; color: var(--text-4); }
     .action-primary { margin-left: auto; }
 
     /* Status card system (preview, progress, complete, stopped, failed) */
@@ -594,18 +663,13 @@
       content: ""; flex: none; width: 28px; height: 28px; border-radius: 8px;
       background: var(--status-bg) var(--status-icon, none) center / 16px no-repeat;
     }
-    .preview-box.is-neutral { --status-bg: var(--accent-soft); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%234338ca' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E"); }
-    .preview-box.is-progress { border-color: var(--accent-border); --status-bg: var(--accent-soft); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%234338ca' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v3M12 18v3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M3 12h3M18 12h3M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1'/%3E%3C/svg%3E"); }
+    .preview-box.is-neutral { --status-bg: var(--accent-soft); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%232346c4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E"); }
+    .preview-box.is-progress { border-color: var(--accent-border); --status-bg: var(--accent-soft); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%232346c4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v3M12 18v3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M3 12h3M18 12h3M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1'/%3E%3C/svg%3E"); }
     .preview-box.is-success { border-color: var(--success-border); --status-bg: var(--success-bg); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23067647' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E"); }
     .preview-box.is-warn { border-color: var(--warn-border); --status-bg: var(--warn-bg); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='%23b54708'%3E%3Crect x='7' y='7' width='10' height='10' rx='2'/%3E%3C/svg%3E"); }
     .preview-box.is-error { border-color: var(--danger-border); --status-bg: var(--danger-bg); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23b42318' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5v5.5M12 16.5h.01'/%3E%3C/svg%3E"); }
-    .preview-box.is-success::after, .preview-box.is-error::after, .preview-box.is-warn::after, .preview-box.is-progress::after {
-      content: ""; position: absolute; left: -1px; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0;
-    }
-    .preview-box.is-progress::after { background: var(--accent); }
-    .preview-box.is-success::after { background: var(--success-solid); }
-    .preview-box.is-warn::after { background: var(--warn-solid); }
-    .preview-box.is-error::after { background: var(--danger-solid); }
+    /* One text size for every summary line inside a status card */
+    .preview-box > p, .preview-box > .meta-note, .preview-box > .status-line, .preview-box .progress-text { font-size: var(--text-md); line-height: 1.55; }
     .preview-box button { margin-top: 14px; }
     .preview-box .preview-nav button, .preview-box .error-help button, .preview-box .generation-header button { margin-top: 0; }
     .status-line { font-weight: 600; }
@@ -647,7 +711,7 @@
     }
     .error-help button { min-height: 34px; padding: 6px 12px; font-size: var(--text-sm); }
     .error-help-hint { font-size: var(--text-xs); color: var(--text-3); line-height: 1.5; }
-    .run-recovery { margin: 0 0 16px; padding: 14px 16px; background: var(--info-bg); border: 1px solid var(--info-border); border-radius: var(--r-lg); color: #2d31a6; font-size: var(--text-md); }
+    .run-recovery { margin: 0 0 16px; padding: 14px 16px; background: var(--info-bg); border: 1px solid var(--info-border); border-radius: var(--r-lg); color: var(--info); font-size: var(--text-md); }
     .run-recovery-item { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--accent-border); color: var(--text-2); }
     .run-recovery button { margin: 8px 8px 0 0; min-height: 34px; padding: 6px 12px; font-size: var(--text-sm); }
     .run-recovery-note { font-size: var(--text-sm); color: var(--text-3); margin-top: 6px; }
@@ -655,14 +719,19 @@
     /* Preview */
     .preview-nav { margin-top: 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
     .preview-counter { font-size: var(--text-sm); font-weight: 600; color: var(--text-3); font-variant-numeric: tabular-nums; text-align: center; }
-    .preview-output-wrap { margin-top: 16px; overflow: auto; max-height: 460px; border: 1px solid var(--border); border-radius: var(--r-md); }
-    .preview-output-wrap > .preview-title { position: sticky; left: 0; padding: 10px 12px; font-size: var(--text-sm); font-weight: 600; color: var(--text-2); background: var(--surface); border-bottom: 1px solid var(--border); }
-    .table-scroll { margin-top: 12px; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
-    .preview-output-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); background: var(--surface); }
-    .preview-output-table th, .preview-output-table td { padding: 9px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+    /* Tables are set booktabs-style: a heavier rule above and below, a thin rule under the header, hairlines between rows, no verticals */
+    .preview-output-wrap { margin-top: 16px; overflow: auto; max-height: 460px; }
+    .preview-output-wrap > .preview-title { position: sticky; left: 0; padding: 0 40px 8px 0; font-size: var(--text-sm); font-weight: 600; color: var(--text-2); background: var(--surface); }
+    .table-scroll { margin-top: 12px; overflow-x: auto; }
+    .preview-output-table {
+      width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); background: var(--surface);
+      font-variant-numeric: tabular-nums lining-nums; border-top: 1.5px solid var(--text); border-bottom: 1.5px solid var(--text);
+    }
+    .preview-output-table th, .preview-output-table td { padding: 8px 14px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+    .preview-output-table th:last-child, .preview-output-table td:last-child { padding-right: 0; }
     .preview-output-table tbody tr:last-child td { border-bottom: 0; }
-    .preview-output-table th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); color: var(--text-3); font-size: var(--text-xs); font-weight: 650; white-space: nowrap; }
-    .preview-output-table td { min-width: 110px; max-width: 340px; white-space: pre-wrap; color: var(--text-2); font-variant-numeric: tabular-nums; }
+    .preview-output-table th { position: sticky; top: 0; z-index: 1; background: var(--surface); color: var(--text-2); font-size: var(--text-xs); font-weight: 650; white-space: nowrap; border-bottom: 1px solid var(--text-4); }
+    .preview-output-table td { min-width: 110px; max-width: 340px; white-space: pre-wrap; color: var(--text-2); }
     .preview-output-wrap .preview-output-table th { top: 0; }
     td.flag-cell { color: var(--danger); font-weight: 600; }
     td.flag-none { color: var(--text-4); }
@@ -688,7 +757,7 @@
     .community-tabs button:focus-visible { outline-offset: -2px; }
     .community-minimize { margin-left: auto; }
     .community-hint { margin: 10px 0 0; color: var(--text-3); font-size: var(--text-sm); }
-    .community-intro { margin: 0 0 14px; color: var(--text-2); font-size: var(--text-md); max-width: 72ch; }
+    .community-intro { margin: 0 0 14px; color: var(--text-2); font-size: var(--text-md); max-width: 620px; }
     .community-footnote { margin: 14px 0 0; color: var(--text-3); font-size: var(--text-sm); }
     .community-actions { margin-bottom: 12px; }
     .community-form { display: grid; gap: 10px; padding: 14px; margin-bottom: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-lg); }
@@ -722,7 +791,7 @@
 
     /* Shared pill-style comment controls (community forms, legacy comment list) */
     .comment-input-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
-    .comment-post-btn { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.1); }
+    .comment-post-btn { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.1); font-size: var(--text-md); font-weight: 600; }
     @media (hover: hover) and (pointer: fine) { .comment-post-btn:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
     .comment-post-btn:disabled { background: var(--accent); }
     .comment-cancel-btn { background: var(--surface); }
@@ -781,8 +850,9 @@
       font-size: var(--text-sm); font-weight: 600; cursor: pointer; user-select: none;
     }
     #sedgHelpBubble::after { content: ""; position: absolute; right: 24px; bottom: -6px; width: 10px; height: 10px; background: var(--surface); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); transform: rotate(45deg); }
-    #sedgHelpBubbleText { display: inline-block; transition: opacity 200ms var(--ease-out); }
-    #sedgHelpBubbleText.fading { opacity: 0; }
+    /* The greeting swaps text every few seconds: dim it briefly rather than blanking it, so the bubble is never empty */
+    #sedgHelpBubbleText { display: inline-block; min-width: 4.5em; text-align: center; transition: opacity 200ms var(--ease-out); }
+    #sedgHelpBubbleText.fading { opacity: 0.3; transition-duration: 140ms; }
     #sedgHelpButton {
       width: 60px; height: 60px; min-height: 60px; padding: 0; border-radius: 50%;
       border: 3px solid #fff; background: var(--accent-soft-2); box-shadow: 0 6px 18px -4px rgba(16, 24, 40, 0.3), 0 0 0 1px rgba(16, 24, 40, 0.06);
@@ -790,19 +860,19 @@
       transition: transform 200ms var(--ease-out);
     }
     #sedgHelpButton:active { transform: scale(0.95); }
-    @media (hover: hover) and (pointer: fine) { #sedgHelpButton:hover { transform: scale(1.05); background: var(--accent-soft-2); border-color: #fff; } }
+    @media (hover: hover) and (pointer: fine) { #sedgHelpButton:hover { background: var(--accent-soft-2); border-color: #fff; box-shadow: 0 8px 22px -4px rgba(16, 24, 40, 0.34), 0 0 0 1px rgba(16, 24, 40, 0.08); } }
     #sedgHelpButton:focus-visible, #sedgHelpBubble:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-    /* Horse mascot: an occasional nod, blink and ear twitch, with long rests in between */
-    .sedg-horse-head { transform-box: fill-box; transform-origin: 50% 90%; animation: sedgHorseNod 9s var(--ease-in-out) 2.5s infinite; }
-    .sedg-horse-eyes { transform-box: fill-box; transform-origin: center; animation: sedgHorseBlink 6s 1s infinite; }
-    .sedg-horse-ear-left { transform-box: fill-box; transform-origin: 50% 100%; animation: sedgHorseEar 9s ease-in-out 4s infinite; }
+    /* Horse mascot: a greeting nod, blink and ear twitch on arrival, twice, then it rests (no endless loop on an always-visible element) */
+    .sedg-horse-head { transform-box: fill-box; transform-origin: 50% 90%; animation: sedgHorseNod 9s var(--ease-in-out) 1.5s 2 both; }
+    .sedg-horse-eyes { transform-box: fill-box; transform-origin: center; animation: sedgHorseBlink 6s 1s 2 both; }
+    .sedg-horse-ear-left { transform-box: fill-box; transform-origin: 50% 100%; animation: sedgHorseEar 9s ease-in-out 3s 2 both; }
     @keyframes sedgHorseNod { 0%, 24%, 100% { transform: rotate(0deg); } 6% { transform: rotate(-5deg) translateY(-1px); } 12% { transform: rotate(0deg) translateY(1px); } 18% { transform: rotate(5deg) translateY(-1px); } }
     @keyframes sedgHorseBlink { 0%, 94%, 100% { transform: scaleY(1); } 96.5% { transform: scaleY(0.1); } }
     @keyframes sedgHorseEar { 0%, 84%, 100% { transform: rotate(0deg); } 88% { transform: rotate(-16deg); } 92% { transform: rotate(4deg); } }
 
     #sedgHelpPanel {
       position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 901;
-      width: min(392px, calc(100vw - 24px)); height: min(580px, calc(100dvh - 40px));
+      width: min(376px, calc(100vw - 24px)); height: min(580px, calc(100dvh - 40px));
       display: flex; flex-direction: column; overflow: hidden; font-size: var(--text-md);
       background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: var(--shadow-modal);
       transform-origin: bottom right;
@@ -837,17 +907,28 @@
     #sedgHelpForm button { height: 42px; min-height: 42px; padding: 0 16px; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
     @media (hover: hover) and (pointer: fine) { #sedgHelpForm button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
     #sedgHelpFooter { padding: 0 14px 10px; font-size: 11.5px; line-height: 1.45; color: var(--text-3); }
-    @media (min-width: 1100px) { body.sedg-help-open { padding-right: 412px; } }
+    @media (min-width: 1100px) { body.sedg-help-open { padding-right: 396px; } }
     @media (pointer: coarse) { #sedgHelpInput { font-size: 16px; } }
+    #sedgHelpInput::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* Up to 1100px the content column leaves no free gutter, so the launcher docks into the app header
+       (the header reserves the slot) instead of floating over the form; the greeting bubble is left out there. */
+    @media (max-width: 1100px) {
+      #sedgHelpLauncher { top: 8px; bottom: auto; right: 12px; z-index: 950; }
+      #sedgHelpBubble { display: none; }
+      #sedgHelpButton { width: 44px; height: 44px; min-height: 44px; border-width: 2px; box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-xs); }
+      #sedgHelpButton svg { width: 40px; height: 40px; }
+      #sedgHelpPanel { transform-origin: top right; }
+    }
+    @media (max-width: 600px) { #sedgHelpLauncher { top: 6px; } }
 
     /* ---------- Responsive ---------- */
     @media (max-width: 900px) {
       .container { padding: 24px 16px 64px; }
     }
     @media (max-width: 720px) {
-      .page-head { flex-direction: column; align-items: flex-start; gap: 14px; }
       .page-head h1 { font-size: 25px; }
       .panel-head { padding: 16px 16px 14px; gap: 12px; }
+      .panel-sub::before { left: 30px; }
       .panel-body { padding: 16px 16px 20px; }
       .field-grid, .option-cards, .download-grid { grid-template-columns: minmax(0, 1fr); }
       .field.span-2 { grid-column: auto; }
@@ -862,17 +943,21 @@
       .panel-head.has-actions { flex-wrap: wrap; }
       .panel-head.has-actions .panel-head-text { flex: 1 1 calc(100% - 44px); }
       .panel-head.has-actions .panel-head-actions { margin-left: 42px; }
-      .cost-estimate-panel { padding: 14px; }
+      .cost-estimate-panel { padding: 14px; } .note { padding: 10px 11px; }
       .toggle-field { min-height: 56px; }
       .comment-reply { margin-left: 16px; }
       #sedgHelpPanel { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
-      #sedgHelpLauncher { right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); }
-      #sedgHelpButton { width: 54px; height: 54px; min-height: 54px; }
       .preview-box { padding: 16px; }
+      /* Action rows wrap inside their card instead of running into its edge */
+      .question-header { flex-wrap: wrap; row-gap: 6px; }
+      .question-actions { flex: 1 0 100%; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .question-actions button { background: var(--surface-2); border-color: var(--border); white-space: normal; }
+      .preview-nav { flex-wrap: wrap; }
     }
-    @media (max-width: 420px) {
-      .question-header { flex-wrap: wrap; }
-      .question-actions { margin-left: auto; }
+    @media (max-width: 420px) { .question-actions button svg { display: none; } }
+    /* Phones and touch screens: every text field is at least 16px, so iOS does not zoom in on focus */
+    @media (pointer: coarse), (max-width: 720px) {
+      input[type="text"], input[type="number"], input[type="password"], input[type="email"], input[type="url"], input[type="search"], input:not([type]), select, textarea { font-size: 16px !important; }
     }
 
     /* ---------- Reduced motion: keep fades, drop movement ---------- */
@@ -893,11 +978,12 @@
 </head>
 
 <body>
+  <a class="skip-link" href="#main">Skip to the form</a>
   <!-- Section menu: stays at the top while scrolling; each link jumps to its section. The views/responses badge is filled from Supabase on load. -->
   <nav class="sedg-nav" aria-label="Page sections">
     <div class="sedg-nav-inner">
       <a href="#" class="sedg-nav-brand" onclick="event.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' });">
-        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#4f46e5"/><circle cx="12.5" cy="13" r="4.2" fill="none" stroke="#fff" stroke-width="2"/><circle cx="19.5" cy="13" r="4.2" fill="none" stroke="#c7d2fe" stroke-width="2"/><path d="M6.5 24.5c1.2-3.2 3.4-4.8 6-4.8s4.8 1.6 6 4.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M19.5 19.7c2.6 0 4.8 1.6 6 4.8" fill="none" stroke="#c7d2fe" stroke-width="2" stroke-linecap="round"/></svg>SEDG
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#2346c4"/><circle cx="12.5" cy="13" r="4.2" fill="none" stroke="#fff" stroke-width="2"/><circle cx="19.5" cy="13" r="4.2" fill="none" stroke="#b9cbf5" stroke-width="2"/><path d="M6.5 24.5c1.2-3.2 3.4-4.8 6-4.8s4.8 1.6 6 4.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M19.5 19.7c2.6 0 4.8 1.6 6 4.8" fill="none" stroke="#b9cbf5" stroke-width="2" stroke-linecap="round"/></svg>SEDG
       </a>
       <div class="sedg-nav-links">
         <a href="#secLlmSetup" onclick="return jumpToSection(event, 'secLlmSetup')"><span class="nav-step" aria-hidden="true">1</span>LLM Setup</a>
@@ -921,9 +1007,10 @@
     </div>
   </nav>
 
-  <main class="container">
+  <main class="container" id="main" tabindex="-1">
     <header class="page-head">
       <div class="page-head-text">
+        <p class="page-eyebrow">For behavioral researchers</p>
         <h1>Synthetic Experimental Data Generator (SEDG)</h1>
         <p class="page-lead">Generate synthetic participant responses with local or cloud LLMs, so stimuli, survey items and predictions can be piloted before costly human-subject data collection.</p>
       </div>
@@ -959,7 +1046,6 @@
         <div class="option-cards" role="radiogroup" aria-labelledby="secLlmSetupTitle">
           <label class="option-card">
             <input type="radio" name="llmProviderType" value="local" onchange="toggleLlmProviderSections(); updateInputEstimate();">
-            <span class="option-icon" aria-hidden="true"><svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2.5 19.5h19"/></svg></span>
             <span class="option-body">
               <span class="option-title">Run LLM in Local Machine
                 <span class="tooltip">?
@@ -970,11 +1056,11 @@
               </span>
               <span class="option-desc">Open models through Ollama and the OLSEDG Helper app.</span>
             </span>
+            <span class="option-icon" aria-hidden="true"><svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2.5 19.5h19"/></svg></span>
           </label>
 
           <label class="option-card">
             <input type="radio" name="llmProviderType" value="cloud" onchange="toggleLlmProviderSections(); updateInputEstimate();">
-            <span class="option-icon" aria-hidden="true"><svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z"/></svg></span>
             <span class="option-body">
               <span class="option-title">Run LLM using a Cloud Provider
                 <span class="tooltip">?
@@ -985,6 +1071,7 @@
               </span>
               <span class="option-desc">OpenAI, Google Gemini, Anthropic Claude or OpenRouter, with your own API key.</span>
             </span>
+            <span class="option-icon" aria-hidden="true"><svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z"/></svg></span>
           </label>
         </div>
       </div>
@@ -993,8 +1080,9 @@
     <!-- Step 1 (local): OLSEDG Helper download, model dropdown, and setup validation -->
     <section id="localModelSection" class="panel panel-sub" hidden>
       <div class="panel-head">
-        <span class="step-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2.5 19.5h19"/></svg></span>
+        <span class="step-num is-sub" aria-hidden="true">1.1</span>
         <div class="panel-head-text">
+          <span class="panel-kicker">Step 1 · Local machine</span>
           <h2>Local model</h2>
           <span class="panel-eyebrow">OPEN LLM SYNTHETIC EXPERIMENTAL DATA GENERATOR (OLSEDG)</span>
         </div>
@@ -1089,10 +1177,11 @@
     <!-- Step 1 (cloud): provider sub-sections for OpenAI, Gemini, Claude, OpenRouter -->
     <section id="cloudModelSection" class="panel panel-sub" hidden>
       <div class="panel-head">
-        <span class="step-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z"/></svg></span>
+        <span class="step-num is-sub" aria-hidden="true">1.1</span>
         <div class="panel-head-text">
+          <span class="panel-kicker">Step 1 · Cloud provider</span>
           <h2>Run LLM using a Cloud Provider</h2>
-          <p class="panel-desc">Your API key stays in this browser and is sent only to the provider you choose.</p>
+          <p class="panel-desc">SEDG does not save your API key. It is sent from this browser only to the provider you select.</p>
         </div>
       </div>
       <div class="panel-body field-stack">
@@ -1480,7 +1569,7 @@ Important rules:
         <span class="step-num" aria-hidden="true">6</span>
         <div class="panel-head-text">
           <h2 id="secRunTitle">Response Generation</h2>
-          <p class="panel-desc">Check the input size and cost, preview the prompts, then generate the responses.</p>
+          <p class="panel-desc">Check the input size (and, for cloud models, the cost), preview the prompts, then generate the responses.</p>
         </div>
       </div>
       <div class="panel-body">
@@ -1535,6 +1624,7 @@ Important rules:
           </div>
           <button type="button" class="btn-primary btn-lg action-primary" onclick="generateResponses()"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9zM19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z"/></svg>Generate Responses</button>
         </div>
+        <p class="run-outcome"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg><span>Responses download as an Excel (.xlsx) file, with provenance columns that mark every row as LLM-synthetic. Download Study Info saves the study setup as a Word (.docx) file that Load Study Config can restore.</span></p>
 
         <!-- Preview / progress / results: populated dynamically by showPreview(), renderPreview() and the generation runs -->
         <div id="previewArea"></div>
@@ -2388,7 +2478,7 @@ Important rules:
       const questionHtml = `
         <div class="question-card" id="questionCard${questionCount}">
           <div class="question-header">
-            <label for="question${questionCount}">Question {Q${questionCount}}:</label>
+            <label for="question${questionCount}">Question <span class="token">{Q${questionCount}}</span>:</label>
 
             <div class="question-actions">
               <button type="button" class="duplicate-question-btn" onclick="duplicateQuestion(${questionCount})">
@@ -3227,15 +3317,15 @@ Important rules:
         const limits = getModelWordLimit(selectedModelName);
         if (limits) {
           if (maxConditionWords > limits.inputWords) {
-            message += `<span class="est-warn">⚠ Estimated prompt length may exceed the selected model's input limit.</span>`;
+            message += `<span class="est-status est-warn">⚠ Estimated prompt length may exceed the selected model's input limit.</span>`;
           } else {
-            message += `<span class="est-ok">✓ Estimated prompt length is within the selected model's input limit.</span>`;
+            message += `<span class="est-status est-ok">Estimated prompt length is within the selected model's input limit.</span>`;
           }
         } else {
-          message += `<span class="est-muted">Input limit not known for ${escapeHTML(selectedModelName)}.</span>`;
+          message += `<span class="est-status est-muted">Input limit not known for ${escapeHTML(selectedModelName)}.</span>`;
         }
       } else {
-        message += `<span class="est-muted">Select a model to check against its input limit.</span>`;
+        message += `<span class="est-status est-muted">Select a model to check against its input limit.</span>`;
       }
 
       document.getElementById("inputEstimateBox").innerHTML = message;
@@ -3472,7 +3562,11 @@ Important rules:
               ${count >= MAX_CONDITIONS ? `disabled title="Up to ${MAX_CONDITIONS} conditions"` : ""}>+ Add Stimuli</button>
           </div>
 
-          <div class="media-card">
+          <div class="media-card" role="group" aria-labelledby="mediaFilesTitle">
+            <div class="media-card-head">
+              <h3 class="media-card-title" id="mediaFilesTitle">Media files</h3>
+              <p class="hint">Files you upload here can be placed in any condition's stimuli with {Image1}, {Audio1}, {Video1}…</p>
+            </div>
             <div class="media-row">
               <div class="media-row-main">
                 <label for="sharedImageCount"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>No. of Images:</label>
@@ -8357,27 +8451,49 @@ When the diagnostics below show an error, explain the likely cause first, then t
   <script id="sedg-ui">
   (function () {
     "use strict";
+    var finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
+    var now = function () { return performance.now(); };
 
-    // ── Tooltips: "?" triggers open on hover (mouse), keyboard focus, or tap; the bubble is placed in the viewport ──
-    var HOVER_DELAY = 200;      // first tooltip waits a moment, so passing the mouse over does not flash it
-    var INSTANT_WINDOW = 500;   // after one closes, the next opens instantly with no animation
-    var openTip = null, openTimer = 0, lastClose = 0, pointerType = "mouse";
+    // ── Tooltips ─────────────────────────────────────────────────────────────
+    // "?" triggers open on hover (fine pointers, after a short delay), on keyboard focus and on tap. The bubble is
+    // fixed to the viewport, clamped to its edges and follows its trigger when the page scrolls. Once one tooltip has
+    // been open, a neighbour opens at once and without animation for a short warm window. Escape closes.
+    var HOVER_DELAY = 150, CLOSE_DELAY = 100, WARM_WINDOW = 400;
+    var openTip = null, openTimer = 0, closeTimer = 0, lastClosedAt = -1e9, openedAt = 0, lastPointer = "mouse";
 
+    function glue(tip) {
+      // Keep the "?" on the same line as the last word of its label: wrap both in a no-wrap span
+      var prev = tip.previousSibling, parent = tip.parentNode;
+      if (!parent || !prev || prev.nodeType !== 3 || parent.classList.contains("tt-glue")) return;
+      var text = prev.nodeValue.replace(/\s+$/, "");
+      var m = text.match(/(\S+)$/);
+      if (!m) return;
+      prev.nodeValue = text.slice(0, m.index);
+      var span = document.createElement("span");
+      span.className = "tt-glue";
+      span.appendChild(document.createTextNode(m[1] + " "));
+      parent.insertBefore(span, tip);
+      span.appendChild(tip);
+    }
     function prepare(tip) {
       if (tip.dataset.uiReady) return;
       tip.dataset.uiReady = "1";
       if (!tip.hasAttribute("tabindex")) tip.tabIndex = 0;
+      tip.setAttribute("role", "button");
+      tip.setAttribute("aria-expanded", "false");
+      if (!tip.hasAttribute("aria-label")) tip.setAttribute("aria-label", "More information");
       var text = tip.querySelector(".tooltip-text");
       if (text) {
         if (!text.id) text.id = "sedg-tip-" + Math.random().toString(36).slice(2, 9);
         text.setAttribute("role", "tooltip");
         tip.setAttribute("aria-describedby", text.id);
       }
-      tip.setAttribute("aria-label", "More information");
+      glue(tip);
     }
     function prepareAll(root) {
-      if (root.classList && root.classList.contains("tooltip")) prepare(root);
-      if (root.querySelectorAll) root.querySelectorAll(".tooltip").forEach(prepare);
+      if (!root || root.nodeType !== 1) return;
+      if (root.classList.contains("tooltip")) prepare(root);
+      root.querySelectorAll(".tooltip").forEach(prepare);
     }
 
     function place(tip) {
@@ -8395,112 +8511,215 @@ When the diagnostics below show an error, explain the likely cause first, then t
       text.style.setProperty("--tt-origin", Math.round(originX) + "px " + (below ? "0" : "100%"));
     }
 
-    function open(tip) {
-      clearTimeout(openTimer);
-      if (openTip && openTip !== tip) close(openTip, true);
+    function open(tip, instant) {
+      clearTimeout(openTimer); clearTimeout(closeTimer);
       if (tip.classList.contains("is-loading")) return;
-      if (Date.now() - lastClose < INSTANT_WINDOW) tip.setAttribute("data-instant", "");
-      else tip.removeAttribute("data-instant");
+      if (openTip && openTip !== tip) close(openTip, true);
+      if (openTip === tip) return;
+      var warm = instant || now() - lastClosedAt < WARM_WINDOW;
+      if (warm) tip.setAttribute("data-instant", ""); else tip.removeAttribute("data-instant");
       place(tip);
       tip.classList.add("is-open");
-      openTip = tip;
+      tip.setAttribute("aria-expanded", "true");
+      openTip = tip; openedAt = now();
     }
-    function close(tip, switching) {
-      clearTimeout(openTimer);
+    function close(tip, swapping) {
+      clearTimeout(openTimer); clearTimeout(closeTimer);
       if (!tip) return;
+      if (swapping) tip.setAttribute("data-instant", "");   // a tooltip replaced by its neighbour disappears at once
       tip.classList.remove("is-open");
-      if (openTip === tip) openTip = null;
-      lastClose = switching ? Date.now() : Date.now();
+      tip.setAttribute("aria-expanded", "false");
+      delete tip.dataset.pinned;
+      if (openTip === tip) { openTip = null; lastClosedAt = now(); }
     }
 
-    document.addEventListener("pointerdown", function (e) { pointerType = e.pointerType || "mouse"; }, true);
+    document.addEventListener("pointerdown", function (e) { lastPointer = e.pointerType || "mouse"; }, { capture: true, passive: true });
     document.addEventListener("pointerover", function (e) {
-      if (e.pointerType !== "mouse") return;
+      if (e.pointerType !== "mouse" || !finePointer.matches) return;
       var tip = e.target.closest && e.target.closest(".tooltip");
-      if (!tip || (e.relatedTarget && tip.contains(e.relatedTarget))) return;
+      if (!tip) return;
+      clearTimeout(closeTimer);
+      if (openTip === tip) return;
       prepare(tip);
       clearTimeout(openTimer);
-      var instant = openTip || Date.now() - lastClose < INSTANT_WINDOW;
-      if (instant) open(tip); else openTimer = setTimeout(function () { open(tip); }, HOVER_DELAY);
+      if (openTip || now() - lastClosedAt < WARM_WINDOW) open(tip, true);
+      else openTimer = setTimeout(function () { open(tip); }, HOVER_DELAY);
     });
     document.addEventListener("pointerout", function (e) {
       if (e.pointerType !== "mouse") return;
       var tip = e.target.closest && e.target.closest(".tooltip");
       if (!tip || (e.relatedTarget && tip.contains(e.relatedTarget))) return;
-      if (tip.dataset.pinned) return;
       clearTimeout(openTimer);
-      if (openTip === tip) close(tip);
+      // A short grace period lets the pointer cross the gap into the bubble (to use a link in it)
+      if (openTip === tip && !tip.dataset.pinned && tip !== document.activeElement) closeTimer = setTimeout(function () { close(tip); }, CLOSE_DELAY);
     });
     document.addEventListener("focusin", function (e) {
       var tip = e.target.closest && e.target.closest(".tooltip");
-      if (tip && tip === e.target && tip.matches(":focus-visible")) open(tip);
+      if (tip && tip === e.target && tip.matches(":focus-visible")) { prepare(tip); open(tip, true); }
     });
     document.addEventListener("focusout", function (e) {
       var tip = e.target.closest && e.target.closest(".tooltip");
-      if (tip && tip === e.target && openTip === tip && !tip.dataset.pinned) close(tip);
+      if (!tip || openTip !== tip || tip.dataset.pinned) return;
+      if (e.relatedTarget && tip.contains(e.relatedTarget)) return;   // focus moved to a link inside the bubble
+      close(tip);
     });
-    // Tap or click toggles. The "?" often sits inside a <label>: stop the click from also ticking that label's control.
+    // Tap or click toggles. The "?" often sits inside a <label>: preventDefault stops that click from also
+    // ticking the label's radio or checkbox. A link inside the bubble keeps working.
     document.addEventListener("click", function (e) {
       var tip = e.target.closest && e.target.closest(".tooltip");
       if (tip) {
+        if (e.target.closest(".tooltip-text")) {
+          if (!e.target.closest("a[href]")) e.preventDefault();
+          return;
+        }
         e.preventDefault();
         prepare(tip);
-        if (openTip === tip && (tip.dataset.pinned || pointerType !== "mouse")) { delete tip.dataset.pinned; close(tip); }
-        else { tip.dataset.pinned = "1"; open(tip); }
+        if (openTip === tip && (tip.dataset.pinned || lastPointer !== "mouse") && now() - openedAt > 250) close(tip);
+        else { open(tip, lastPointer !== "mouse"); tip.dataset.pinned = "1"; }
         return;
       }
-      if (openTip) { delete openTip.dataset.pinned; close(openTip); }
+      if (openTip) close(openTip);
     });
     document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && openTip) { close(openTip); return; }
       var tip = e.target.closest && e.target.closest(".tooltip");
-      if (tip && (e.key === "Enter" || e.key === " ")) {
+      if (tip && tip === e.target && (e.key === "Enter" || e.key === " ")) {
         e.preventDefault();
-        if (openTip === tip) close(tip); else open(tip);
+        if (openTip === tip) close(tip); else open(tip, true);
       }
-      if (e.key === "Escape" && openTip) { delete openTip.dataset.pinned; close(openTip); }
     });
-    // The bubble is fixed to the viewport: close it when the page scrolls under it
-    window.addEventListener("scroll", function () { if (openTip) { delete openTip.dataset.pinned; close(openTip); } }, { passive: true, capture: true });
-    window.addEventListener("resize", function () { if (openTip) place(openTip); });
+    // Follow the trigger while the page (or a scrolling box) moves; close only once the trigger has left the viewport
+    var placeQueued = false;
+    function follow() {
+      placeQueued = false;
+      if (!openTip) return;
+      var r = openTip.getBoundingClientRect();
+      if (!openTip.getClientRects().length) { close(openTip); return; }
+      // Off screen: a focused trigger is on its way into view (focus scrolling), so keep it; otherwise close
+      var off = r.bottom < 0 || r.top > window.innerHeight;
+      if (off && openTip !== document.activeElement && now() - openedAt > 600) { close(openTip); return; }
+      place(openTip);
+    }
+    function queueFollow() { if (openTip && !placeQueued) { placeQueued = true; requestAnimationFrame(follow); } }
+    window.addEventListener("scroll", queueFollow, { passive: true, capture: true });
+    window.addEventListener("resize", queueFollow, { passive: true });
 
-    prepareAll(document);
-    new MutationObserver(function (records) {
-      records.forEach(function (r) { r.addedNodes.forEach(function (n) { if (n.nodeType === 1) prepareAll(n); }); });
-    }).observe(document.body, { childList: true, subtree: true });
+    // ── Span/div role="button" controls: Enter and Space activate them like real buttons ──
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      var el = e.target;
+      if (!el || el.tagName === "BUTTON" || el.tagName === "A" || el.getAttribute("role") !== "button") return;
+      if (el.classList.contains("tooltip") || el.hasAttribute("onkeydown") || e.defaultPrevented) return;
+      e.preventDefault();
+      el.click();
+    });
 
-    // ── Section nav: highlight the step that is currently in view ──
+    // ── Rows that scroll sideways: fade the edge that has more content ──
+    var FADE_SELECTOR = ".sedg-nav-links, .community-tabs, .scale-horizontal, .table-scroll, .preview-output-wrap";
+    var fadeQueued = false;
+    function updateFades() {
+      fadeQueued = false;
+      document.querySelectorAll(FADE_SELECTOR).forEach(function (el) {
+        var max = el.scrollWidth - el.clientWidth;
+        el.classList.toggle("fade-start", max > 1 && el.scrollLeft > 1);
+        el.classList.toggle("fade-end", max > 1 && el.scrollLeft < max - 1);
+      });
+    }
+    function queueFades() { if (!fadeQueued) { fadeQueued = true; requestAnimationFrame(updateFades); } }
+    document.addEventListener("scroll", function (e) {
+      if (e.target && e.target.matches && e.target.matches(FADE_SELECTOR)) queueFades();
+    }, { passive: true, capture: true });
+    window.addEventListener("resize", queueFades, { passive: true });
+
+    // ── Section nav: highlight the step in view. Sub-sections map to their step: the local/cloud panels to 1,
+    //    analysis to 6; in Community no step is current and the Community button is marked instead. ──
     var links = Array.prototype.slice.call(document.querySelectorAll(".sedg-nav-links a"));
     var nav = document.querySelector(".sedg-nav-links");
-    function targetFor(link) {
-      var id = link.getAttribute("href").slice(1);
-      if (id === "inputEstimateBox") return document.getElementById("secRun");
-      if (id === "conditionFields") return document.getElementById("conditionFields").firstElementChild;
-      return document.getElementById(id);
+    var communityBtn = document.getElementById("communityMenuBtn");
+    var groups = [
+      ["secLlmSetup", "localModelSection", "cloudModelSection"],
+      ["secStudySetup"],
+      ["conditionFields"],
+      ["secQuestions"],
+      ["secInstructions"],
+      ["secRun", "analysisSection"],
+      ["commentsSection"]
+    ];
+    function el(id) {
+      var node = document.getElementById(id);
+      if (id === "conditionFields") return node && node.firstElementChild;
+      return node;
     }
-    var spyQueued = false, current = null;
+    var spyQueued = false, current = -2;
     function spy() {
       spyQueued = false;
       var header = document.querySelector(".sedg-nav");
-      var line = (header ? header.getBoundingClientRect().bottom : 0) + window.innerHeight * 0.25;
-      var active = null;
-      links.forEach(function (link) {
-        var t = targetFor(link);
-        if (t && t.getClientRects().length && t.getBoundingClientRect().top <= line) active = link;
+      var line = (header ? header.getBoundingClientRect().bottom : 0) + Math.min(window.innerHeight * 0.25, 220);
+      var active = -1;
+      groups.forEach(function (ids, i) {
+        ids.forEach(function (id) {
+          var t = el(id);
+          if (t && t.getClientRects().length && t.getBoundingClientRect().top <= line) active = i;
+        });
       });
-      if (window.scrollY < 40) active = null;
+      if (window.scrollY < 40) active = -1;
+      // At the very bottom of the page the last visible section is the current one
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
+        var community = document.getElementById("commentsSection");
+        if (community && community.getBoundingClientRect().top < window.innerHeight) active = groups.length - 1;
+      }
       if (active === current) return;
       current = active;
-      links.forEach(function (link) { if (link === active) link.setAttribute("aria-current", "true"); else link.removeAttribute("aria-current"); });
-      if (active && nav && nav.scrollWidth > nav.clientWidth) {
-        var l = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
+      links.forEach(function (link, i) { if (i === active) link.setAttribute("aria-current", "true"); else link.removeAttribute("aria-current"); });
+      if (communityBtn) communityBtn.classList.toggle("is-current", active === groups.length - 1);
+      var a = links[active];
+      if (a && nav && nav.scrollWidth > nav.clientWidth) {
+        var l = a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2;
         nav.scrollTo({ left: Math.max(0, l), behavior: "auto" });
+        queueFades();
       }
     }
-    window.addEventListener("scroll", function () { if (!spyQueued) { spyQueued = true; requestAnimationFrame(spy); } }, { passive: true });
-    window.addEventListener("resize", spy);
-    spy();
+    function queueSpy() { if (!spyQueued) { spyQueued = true; requestAnimationFrame(spy); } }
+    window.addEventListener("scroll", queueSpy, { passive: true });
+    window.addEventListener("resize", queueSpy, { passive: true });
 
-    // ── Citation modal: move focus in on open, Escape closes, focus returns to the button that opened it ──
+    prepareAll(document.body);
+    // New tooltips from templates are prepared; panels shown or hidden (the [hidden] attribute or new content)
+    // re-run the scroll-spy and the edge fades.
+    new MutationObserver(function (records) {
+      var layout = false;
+      records.forEach(function (r) {
+        if (r.type === "attributes") { layout = true; return; }
+        r.addedNodes.forEach(function (n) { if (n.nodeType === 1) { prepareAll(n); layout = true; } });
+        if (r.removedNodes.length) layout = true;
+      });
+      if (layout) { queueSpy(); queueFades(); }
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    spy(); updateFades();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { queueFades(); queueSpy(); });
+
+    // ── Community menu: arrow keys move between items, Home/End jump, Tab closes it ──
+    var menu = document.getElementById("communityMenu");
+    if (menu && communityBtn) {
+      var items = function () { return Array.prototype.slice.call(menu.querySelectorAll('[role="menuitem"]')); };
+      menu.addEventListener("keydown", function (e) {
+        var list = items(), i = list.indexOf(document.activeElement);
+        if (e.key === "ArrowDown") { e.preventDefault(); list[(i + 1) % list.length].focus(); }
+        else if (e.key === "ArrowUp") { e.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }
+        else if (e.key === "Home") { e.preventDefault(); list[0].focus(); }
+        else if (e.key === "End") { e.preventDefault(); list[list.length - 1].focus(); }
+        else if (e.key === "Tab" && typeof toggleCommunityMenu === "function") toggleCommunityMenu(false);
+      });
+      communityBtn.addEventListener("keydown", function (e) {
+        if ((e.key === "ArrowDown" || e.key === "ArrowUp") && menu.hidden && typeof toggleCommunityMenu === "function") {
+          e.preventDefault();
+          toggleCommunityMenu(true);
+          if (e.key === "ArrowUp") { var list = items(); list[list.length - 1].focus(); }
+        }
+      });
+    }
+
+    // ── Citation modal: move focus in on open, keep Tab inside, Escape closes, focus returns to the opener ──
     var modal = document.getElementById("citationModal");
     var returnFocus = null;
     if (modal) {
@@ -8513,12 +8732,21 @@ When the diagnostics below show an error, explain the likely cause first, then t
           if (btn) btn.focus({ preventScroll: true });
         } else if (!shown && modal.dataset.shown) {
           delete modal.dataset.shown;
-          if (returnFocus && returnFocus.focus) returnFocus.focus({ preventScroll: true });
+          if (returnFocus && document.contains(returnFocus) && returnFocus.focus) returnFocus.focus({ preventScroll: true });
           returnFocus = null;
         }
       }).observe(modal, { attributes: true, attributeFilter: ["style"] });
       document.addEventListener("keydown", function (e) {
-        if (e.key === "Escape" && modal.style.display === "block" && typeof closeCitations === "function") closeCitations();
+        if (modal.style.display !== "block") return;
+        if (e.key === "Escape" && typeof closeCitations === "function") { e.preventDefault(); closeCitations(); return; }
+        if (e.key !== "Tab") return;
+        var focusables = Array.prototype.slice.call(modal.querySelectorAll('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+          .filter(function (n) { return !n.disabled && n.getClientRects().length; });
+        if (!focusables.length) { e.preventDefault(); return; }
+        var first = focusables[0], last = focusables[focusables.length - 1];
+        if (!modal.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+        else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
       });
     }
   })();
