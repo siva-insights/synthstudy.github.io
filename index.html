@@ -431,9 +431,9 @@
     .sedg-nav-links::-webkit-scrollbar { display: none; }
     .sedg-nav-links a { flex: none; padding: 6px 10px; border-radius: 6px; color: #1e3a8a; text-decoration: none; font-size: 14px; font-weight: 600; white-space: nowrap; }
     .sedg-nav-links a:hover, .sedg-nav-links a:focus-visible { background: #eff6ff; }
-    .sedg-nav .site-metrics { position: static; flex: none; margin: 0; }
+    .container > .site-metrics { position: static; display: table; margin: -14px 0 6px auto; box-shadow: none; }
     #secLlmSetup, #secStudySetup, #conditionFields, #secQuestions, #secInstructions, #inputEstimateBox { scroll-margin-top: 64px; }
-    @media (max-width: 760px) { .sedg-nav .site-metrics { display: none; } }
+
 
     /* Load Study Config: the blue "?" fills like a progress ring while a file loads */
     @property --sedg-fill { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
@@ -606,12 +606,12 @@
         <a href="#secInstructions" onclick="return jumpToSection(event, 'secInstructions')">LLM Instructions</a>
         <a href="#inputEstimateBox" onclick="return jumpToSection(event, 'inputEstimateBox')">Response Generation</a>
       </div>
-  <div id="siteMetrics" class="site-metrics">
-    Page views: -- · Synthetic responses generated: --
-  </div>
     </div>
   </nav>
   <div class="container">
+    <div id="siteMetrics" class="site-metrics">
+      Page views: -- · Synthetic responses generated: --
+    </div>
     <h1>Synthetic Experimental Data Generator (SEDG) <span style="font-size:0.5em;color:#ef4444;font-weight:600;vertical-align:middle;">PILOT VERSION</span></h1>
 
     <!-- ponytail: dismissible ethical-use banner, session-only dismiss (no localStorage) -->
