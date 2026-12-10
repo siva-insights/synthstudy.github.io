@@ -3940,7 +3940,7 @@ Important rules:
         condition_name: preview.conditionName,
         condition_stimuli: preview.stimuli,
         model_name: getSelectedModelName(),
-        temperature: document.getElementById("temperature")?.value || "0",
+        temperature: temperatureForOutput(),
         reasoning_effort: previewReasoningColumnText(),
         validation: "",
         invalid_questions: "",
@@ -4093,6 +4093,15 @@ Important rules:
       if (type !== "cloud" || provider !== "openrouter" || !_openRouterCatalogLoaded) return false;
       const params = _openRouterCatalogLoaded.get(getSelectedModelName())?.supported_parameters;
       return Array.isArray(params) && !params.includes("temperature");
+    }
+
+    // What the output records as temperature: the value sent, or a note when the model ignores temperature
+    // (its own default is used; providers don't report that value)
+    const TEMPERATURE_NOT_USED = "not used (model's own default)";
+    function temperatureForOutput() {
+      if (openRouterModelIgnoresTemperature()) return TEMPERATURE_NOT_USED;
+      const value = parseFloat(document.getElementById("temperature")?.value);
+      return String(isNaN(value) ? 0 : value);
     }
 
     // "" when the temperature can be used; otherwise the message to show (and generation does not start)
@@ -6480,6 +6489,7 @@ Important rules:
           { key: "provider", value: provider },
           { key: "model", value: model },
           { key: "temperature", value: temperature },
+          ...(temperature === TEMPERATURE_NOT_USED ? [{ key: "temperature_entered", value: context.temperatureEntered ?? "" }] : []),
           { key: "seed", value: seed },
           { key: "prompt_template_hash", value: context.promptTemplateHash ?? "" },
           { key: "generated_at_utc", value: new Date().toISOString() },
@@ -6715,7 +6725,8 @@ Important rules:
         studyName: document.getElementById("studyName")?.value.trim() || "",
         provider: document.getElementById("cloudModelProvider")?.value || "",
         model: getSelectedModelName(),
-        temperature: document.getElementById("temperature")?.value || "0",
+        temperature: temperatureForOutput(),
+        temperatureEntered: document.getElementById("temperature")?.value ?? "",
         seed: getSeed(),
         promptTemplateHash: hashString(document.getElementById("genericInstruction")?.value || ""),
         conditionCount: parseInt(document.getElementById("conditionCount")?.value) || 0,
