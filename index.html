@@ -74,6 +74,8 @@
     .model-capability-info.text-only { color: #64748b; }
     .model-capability-info.multimodal { color: #16a34a; }
     .model-capability-info.warn { color: #b45309; }
+    .model-capability-info.error { color: #b91c1c; font-weight: 600; }
+    input.input-invalid { border-color: #dc2626 !important; box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.15); }
     .scale-option-row { display: grid; grid-template-columns: 150px 1fr; gap: 12px; align-items: center; margin-top: 10px; }
     .radio-options label { font-weight: normal; display: block; margin-top: 8px; }
     .action-buttons { margin-top: 25px; }
@@ -1023,7 +1025,8 @@
               </span>
             </span>
           </label></td>
-          <td><input type="number" id="temperature" min="0" max="2" step="0.1" value="0"></td>
+          <td><input type="number" id="temperature" min="0" max="2" step="0.1" value="0">
+            <div id="temperatureNote" class="model-capability-info" hidden></div></td>
         </tr>
 
         <tr>
@@ -4063,6 +4066,91 @@ Important rules:
       return false;
     }
 
+    // ── Temperature: what the selected model accepts ──────────────────────────────────────────────────────
+    // { min, max, label } for the selected provider/model; OpenAI's reasoning models (GPT-5.x, o-series) accept only 1.
+    function getTemperatureRange() {
+      const type = document.querySelector('input[name="llmProviderType"]:checked')?.value;
+      if (type === "local") return { min: 0, max: 2, label: "local models" };
+      if (type !== "cloud") return null;
+      const provider = document.getElementById("cloudModelProvider")?.value || "";
+      const model = (getSelectedModelName() || "").toLowerCase();
+      const bareModel = model.replace(/^[^/]+\//, "");
+      // Direct OpenAI rejects other values for its reasoning models; on OpenRouter such models just ignore temperature (see the note)
+      const isOpenAiReasoning = provider === "openai-gpt" && /^(gpt-[5-9]|o\d)/.test(bareModel);
+      if (isOpenAiReasoning) return { min: 1, max: 1, label: `${getSelectedModelName()} (a reasoning model)` };
+      if (provider === "anthropic-claude" || model.startsWith("anthropic/")) return { min: 0, max: 1, label: "Claude models" };
+      if (provider === "openai-gpt") return { min: 0, max: 2, label: "OpenAI models" };
+      if (provider === "google-gemini") return { min: 0, max: 2, label: "Gemini models" };
+      if (provider === "openrouter") return { min: 0, max: 2, label: "OpenRouter" };
+      return null;
+    }
+
+    // OpenRouter models whose listing says they don't take a temperature (it is ignored, so no range applies)
+    let _openRouterCatalogLoaded = null;
+    function openRouterModelIgnoresTemperature() {
+      const provider = document.getElementById("cloudModelProvider")?.value || "";
+      const type = document.querySelector('input[name="llmProviderType"]:checked')?.value;
+      if (type !== "cloud" || provider !== "openrouter" || !_openRouterCatalogLoaded) return false;
+      const params = _openRouterCatalogLoaded.get(getSelectedModelName())?.supported_parameters;
+      return Array.isArray(params) && !params.includes("temperature");
+    }
+
+    // "" when the temperature can be used; otherwise the message to show (and generation does not start)
+    function getTemperatureProblem() {
+      const field = document.getElementById("temperature");
+      const raw = (field?.value ?? "").trim();
+      const range = getTemperatureRange();
+      if (raw === "" || isNaN(parseFloat(raw))) return "Enter a temperature (0 is SEDG's default).";
+      if (!range || openRouterModelIgnoresTemperature()) return "";
+      const value = parseFloat(raw);
+      if (value < range.min || value > range.max) {
+        return range.min === range.max
+          ? `${range.label} only accepts temperature ${range.min}. Please set it to ${range.min}.`
+          : `Temperature must be between ${range.min} and ${range.max} for ${range.label}. Please change ${value}.`;
+      }
+      return "";
+    }
+
+    // Shown under the field: the range problem (red), or a note that the model ignores temperature (amber)
+    let _temperatureNoteSeq = 0;
+    async function updateTemperatureNote() {
+      const note = document.getElementById("temperatureNote");
+      if (!note) return;
+      const seq = ++_temperatureNoteSeq;
+      if (document.getElementById("cloudModelProvider")?.value === "openrouter" && !_openRouterCatalogLoaded) {
+        _openRouterCatalogLoaded = await loadOpenRouterCatalog().catch(() => null);
+        if (seq !== _temperatureNoteSeq) return;
+      }
+      const problem = getTemperatureProblem();
+      const field = document.getElementById("temperature");
+      field?.classList.toggle("input-invalid", !!problem);
+      if (problem) {
+        note.textContent = "⚠ " + problem; note.className = "model-capability-info error"; note.hidden = false;
+        return;
+      }
+      note.hidden = true; note.textContent = "";
+      // OpenRouter lists which settings each model supports; some ignore temperature and use their own default
+      const type = document.querySelector('input[name="llmProviderType"]:checked')?.value;
+      const provider = document.getElementById("cloudModelProvider")?.value || "";
+      const model = getSelectedModelName();
+      if (type !== "cloud" || provider !== "openrouter" || !model) return;
+      const catalog = await loadOpenRouterCatalog().catch(() => null);
+      if (seq !== _temperatureNoteSeq) return;
+      const params = catalog?.get(model)?.supported_parameters;
+      if (Array.isArray(params) && !params.includes("temperature")) {
+        note.textContent = "This model does not accept a temperature setting: it will use its own default, whatever is entered here.";
+        note.className = "model-capability-info warn"; note.hidden = false;
+      }
+    }
+
+    // Any change that can affect the allowed range refreshes the note
+    document.addEventListener("input", (e) => { if (e.target?.id === "temperature" || /ModelChoiceOther$/.test(e.target?.id || "")) updateTemperatureNote(); });
+    document.addEventListener("change", (e) => {
+      const id = e.target?.id || "";
+      if (id === "temperature" || id === "cloudModelProvider" || id === "modelChoice" || /ModelChoice$/.test(id) || e.target?.name === "llmProviderType") updateTemperatureNote();
+    });
+    window.addEventListener("load", () => updateTemperatureNote());
+
     function handleStudyInfoUpload(input) {
       const file = input.files?.[0];
       input.value = "";
@@ -4799,6 +4887,14 @@ Important rules:
 
       if (!selectedModel || !selectedModel.value) {
         alert("Please select a language model.");
+        return;
+      }
+
+      const temperatureProblem = getTemperatureProblem();
+      if (temperatureProblem) {
+        updateTemperatureNote();
+        alert(temperatureProblem + " (Study Setup → Response Randomness / Temperature)");
+        document.getElementById("temperature")?.focus();
         return;
       }
 
@@ -6745,6 +6841,15 @@ Important rules:
 
       if (!modelName) {
         showCloudGenerationError("Please select a model for the chosen cloud provider.");
+        return;
+      }
+
+      await updateTemperatureNote();   // loads OpenRouter's model list if needed, so the check below knows which models ignore temperature
+      const temperatureProblem = getTemperatureProblem();
+      if (temperatureProblem) {
+        _log(`TEMPERATURE CHECK FAILED: ${temperatureProblem}`);
+        updateTemperatureNote();
+        showCloudGenerationError(temperatureProblem + " (Study Setup → Response Randomness / Temperature)");
         return;
       }
 
