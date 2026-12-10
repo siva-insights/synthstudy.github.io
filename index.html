@@ -74,6 +74,8 @@
     .model-capability-info.text-only { color: #64748b; }
     .model-capability-info.multimodal { color: #16a34a; }
     .model-capability-info.warn { color: #b45309; }
+    .model-capability-info.error { color: #b91c1c; font-weight: 600; }
+    input.input-invalid { border-color: #dc2626 !important; box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.15); }
     .scale-option-row { display: grid; grid-template-columns: 150px 1fr; gap: 12px; align-items: center; margin-top: 10px; }
     .radio-options label { font-weight: normal; display: block; margin-top: 8px; }
     .action-buttons { margin-top: 25px; }
@@ -241,6 +243,11 @@
     
     .remove-question-btn:hover {
       background: #b91c1c;
+    }
+
+    .remove-question-btn:disabled, .add-question-wrap button:disabled {
+      background: #cbd5e1;
+      cursor: not-allowed;
     }
 
     .comment-list-scroll {
@@ -420,6 +427,34 @@
     .comment-input-pill { background: #fff !important; color: #0f172a !important; border-color: #cbd5e1; }
     .comment-name-pill { background: #fff !important; color: #0f172a !important; border-color: #cbd5e1; }
 
+    /* Section menu */
+    html { scroll-behavior: smooth; }
+    .sedg-nav { position: sticky; top: 0; z-index: 900; background: #fff; border-bottom: 1px solid #e2e8f0; box-shadow: 0 2px 8px rgba(15,23,42,0.06); }
+    .sedg-nav-inner { max-width: 1240px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 8px 16px; box-sizing: border-box; }
+    .sedg-nav-brand { font-weight: 800; color: #1e3a8a; text-decoration: none; font-size: 18px; letter-spacing: .02em; flex: none; }
+    .sedg-nav-links { display: flex; gap: 4px; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: none; }
+    .sedg-nav-links::-webkit-scrollbar { display: none; }
+    .sedg-nav-links a { flex: none; padding: 6px 10px; border-radius: 6px; color: #1e3a8a; text-decoration: none; font-size: 14px; font-weight: 600; white-space: nowrap; }
+    .sedg-nav-links a:hover, .sedg-nav-links a:focus-visible { background: #eff6ff; }
+    .sedg-nav .site-metrics { position: static; flex: none; margin: 0; padding: 4px 10px; box-shadow: none; white-space: nowrap; }
+    .sedg-nav-community { position: relative; flex: none; }
+    .sedg-nav-menu-btn { margin: 0; padding: 6px 10px; background: transparent; color: #1e3a8a; border: none; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .sedg-nav-menu-btn:hover, .sedg-nav-menu-btn[aria-expanded="true"] { background: #eff6ff; }
+    .sedg-nav-menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 210px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 8px 24px rgba(15,23,42,0.12); padding: 6px; z-index: 950; }
+    .sedg-nav-menu[hidden] { display: none; }
+    .sedg-nav-menu button { display: block; width: 100%; margin: 0; padding: 8px 10px; text-align: left; background: transparent; color: #1e293b; border: none; border-radius: 6px; font-size: 14px; cursor: pointer; }
+    .sedg-nav-menu button:hover, .sedg-nav-menu button:focus-visible { background: #eff6ff; color: #1e3a8a; }
+    #commentsSection { scroll-margin-top: 64px; }
+    @media (max-width: 1000px) { .sedg-nav .site-metrics { display: none; } }
+    #secLlmSetup, #secStudySetup, #conditionFields, #secQuestions, #secInstructions, #inputEstimateBox { scroll-margin-top: 64px; }
+
+
+    /* Load Study Config: the blue "?" fills like a progress ring while a file loads */
+    @property --sedg-fill { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+    @keyframes sedgFill { from { --sedg-fill: 0%; } to { --sedg-fill: 100%; } }
+    .tooltip.is-loading { color: transparent !important; background: conic-gradient(#2563eb var(--sedg-fill), #bfdbfe 0) !important; animation: sedgFill 1s linear infinite; cursor: progress; }
+    .tooltip.is-loading .tooltip-text { display: none; }
+
     .site-metrics {
       position: fixed;
       top: 12px;
@@ -573,9 +608,29 @@
 
 <body>
   <!-- Site-wide metrics badge (top-right, populated from Supabase on load) -->
-  <div id="siteMetrics" class="site-metrics">
-    Page views: -- · Synthetic responses generated: --
-  </div>
+  <!-- Section menu: stays at the top while scrolling; each link jumps to its section -->
+  <nav class="sedg-nav" aria-label="Page sections">
+    <div class="sedg-nav-inner">
+      <a href="#" class="sedg-nav-brand" onclick="event.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' });">SEDG</a>
+      <div class="sedg-nav-links">
+        <a href="#secLlmSetup" onclick="return jumpToSection(event, 'secLlmSetup')">LLM Setup</a>
+        <a href="#secStudySetup" onclick="return jumpToSection(event, 'secStudySetup')">Study Setup</a>
+        <a href="#conditionFields" onclick="return jumpToSection(event, 'conditionFields')">Stimuli</a>
+        <a href="#secQuestions" onclick="return jumpToSection(event, 'secQuestions')">Questions</a>
+        <a href="#secInstructions" onclick="return jumpToSection(event, 'secInstructions')">LLM Instructions</a>
+        <a href="#inputEstimateBox" onclick="return jumpToSection(event, 'inputEstimateBox')">Response Generation</a>
+      </div>
+      <div class="sedg-nav-community">
+        <button type="button" id="communityMenuBtn" class="sedg-nav-menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="communityMenu" onclick="toggleCommunityMenu()">Community ▾</button>
+        <div id="communityMenu" class="sedg-nav-menu" role="menu" hidden>
+          <button type="button" role="menuitem" onclick="openCommunityFromMenu('issue')">Raise an issue</button>
+          <button type="button" role="menuitem" onclick="openCommunityFromMenu('conversation')">Join the conversation</button>
+          <button type="button" role="menuitem" onclick="openCommunityFromMenu('research')">Research using SEDG</button>
+        </div>
+      </div>
+      <div id="siteMetrics" class="site-metrics" title="Page views and synthetic responses generated with SEDG">-- views · -- responses</div>
+    </div>
+  </nav>
   <div class="container">
     <h1>Synthetic Experimental Data Generator (SEDG)</h1>
 
@@ -595,11 +650,11 @@
     </div>
 
     <!-- Model Selection: top-level radio to choose Local vs Cloud provider -->
-    <div class="section">
-      <h2>Select LLM Provider</h2>
+    <div class="section" id="secLlmSetup">
+      <h2>LLM Setup</h2>
       <label>
         <input type="radio" name="llmProviderType" value="local" onchange="toggleLlmProviderSections(); updateInputEstimate();">
-        Open LLM (Local Machine)
+        Run LLM in Local Machine
         <span class="tooltip">?
           <span class="tooltip-text">
             Download an open large language model of your choice to your computer and generate synthetic responses entirely offline. No API key or usage fees required.
@@ -609,7 +664,7 @@
 
       <label>
         <input type="radio" name="llmProviderType" value="cloud" onchange="toggleLlmProviderSections(); updateInputEstimate();">
-        Proprietary LLM (Cloud)
+        Run LLM using a Cloud Provider
         <span class="tooltip">?
           <span class="tooltip-text">
             Connect to commercial models (e.g., GPT-5.5, Opus 4.5, Gemini 2.5 Pro). Requires an API key, and you will be billed by the model provider for usage.
@@ -704,7 +759,7 @@
 
     <!-- Model Selection — Cloud: provider sub-sections for OpenAI, Gemini, Claude, OpenRouter -->
     <div id="cloudModelSection" class="section" hidden>
-      <h2>Proprietary LLM using Cloud</h2>
+      <h2>Run LLM using a Cloud Provider</h2>
       <label for="cloudModelProvider">Select a cloud LLM provider:</label>
       <select id="cloudModelProvider" name="cloudModelProvider" onchange="toggleCloudProviderSettings(); updateInputEstimate();">
         <option value="">Select a provider</option>
@@ -852,15 +907,15 @@
     </div>
 
     <!-- Study Setup: study name, condition count, samples per condition, persona source, temperature -->
-    <div class="section">
+    <div class="section" id="secStudySetup">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
         <h2 style="margin:0;">Study Setup</h2>
         <div style="display:flex;align-items:center;gap:6px;">
-          <button type="button" onclick="document.getElementById('studyInfoUploadInput').click()"
+          <button type="button" id="loadStudyConfigBtn" onclick="document.getElementById('studyInfoUploadInput').click()"
             style="font-size:12px;padding:4px 10px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:5px;cursor:pointer;color:#1e293b;font-weight:500;">
             ↑ Load Study Config
           </button>
-          <span class="tooltip" style="font-size:13px;color:#64748b;cursor:help;">?
+          <span class="tooltip" id="loadStudyConfigHelp" style="font-size:13px;color:#64748b;cursor:help;">?
             <span class="tooltip-text" style="min-width:220px;">
               Upload a <strong>Download Study Info</strong> (.docx) file to restore all study fields automatically, including uploaded images (audio and video files need to be uploaded again). Condition codes will reset to defaults.
             </span>
@@ -878,7 +933,7 @@
         <tr>
           <td><label for="conditionCount">Enter Number of Conditions:</label></td>
           <td>
-            <input type="number" id="conditionCount" min="1" max="20" required
+            <input type="number" id="conditionCount" min="1" max="20" required value="1"
               placeholder="Enter number of conditions"
               oninput="showConditionInputs(); updateInputEstimate(); updateTotalSamples();">
           </td>
@@ -990,7 +1045,8 @@
               </span>
             </span>
           </label></td>
-          <td><input type="number" id="temperature" min="0" max="2" step="0.1" value="0"></td>
+          <td><input type="number" id="temperature" min="0" max="2" step="0.1" value="0">
+            <div id="temperatureNote" class="model-capability-info" hidden></div></td>
         </tr>
 
         <tr>
@@ -1012,11 +1068,11 @@
       </div>
     </div>
 
-    <!-- Conditions & Stimuli: injected by showConditionInputs() when conditionCount changes -->
+    <!-- Conditions & Stimuli: injected by showConditionInputs() when conditionCount changes or a card is added / duplicated / removed -->
     <div id="conditionFields"></div>
 
     <!-- Questions & Response Scale: dynamically added question cards -->
-    <div class="section">
+    <div class="section" id="secQuestions">
       <h2>Questions</h2>
       <div id="questionFields"></div>
 
@@ -1026,7 +1082,7 @@
     </div>
 
     <!-- Generic Instruction: editable prompt template with {persona}, {embedded_stimuli}, {answer_template} placeholders -->
-    <div class="section">
+    <div class="section" id="secInstructions">
       <h2>Generic Instruction for LLM Input</h2>
       <div class="note" id="genericInstructionNote">
         This default instruction is used to guide the LLM response format. Update it only if needed, and keep
@@ -1556,9 +1612,8 @@ Important rules:
           }
         });
     
-        metricsBox.innerHTML = `
-          Page views: ${formatMetricNumber(pageViews)} · Synthetic responses generated: ${formatMetricNumber(syntheticResponsesGenerated)}
-        `;
+        metricsBox.textContent = `${formatMetricNumber(pageViews)} views · ${formatMetricNumber(syntheticResponsesGenerated)} responses`;
+        metricsBox.title = `Page views: ${formatMetricNumber(pageViews)} · Synthetic responses generated: ${formatMetricNumber(syntheticResponsesGenerated)}`;
                 
       } catch (error) {
         console.error("Could not load site metrics:", error);
@@ -2943,7 +2998,7 @@ Important rules:
       if (options.fresh) {
         for (const key of Object.keys(_conditionDrafts)) delete _conditionDrafts[key];
         _stimuliDraft = null;
-      } else {
+      } else if (!options.keepDrafts) {
         saveConditionDrafts();
       }
       const count = parseInt(document.getElementById("conditionCount").value);
@@ -2984,7 +3039,16 @@ Important rules:
 
       for (let i = 1; i <= count; i++) {
         html += `
-          <div class="condition-card">
+          <div class="condition-card" id="conditionCard${i}">
+            <div class="question-header">
+              <label>Condition ${i}</label>
+              <div class="question-actions">
+                <button type="button" class="duplicate-question-btn" onclick="duplicateStimulus(${i})"
+                  ${count >= MAX_CONDITIONS ? `disabled title="Up to ${MAX_CONDITIONS} conditions"` : ""}>Duplicate Stimuli</button>
+                <button type="button" class="remove-question-btn" onclick="removeStimulus(${i})"
+                  ${count <= 1 ? 'disabled title="A study needs at least one condition"' : ""}>Remove Stimuli</button>
+              </div>
+            </div>
             <div class="question-inputs-row">
               <div style="flex:2;">
                 <label>Condition ${i} name:</label>
@@ -3005,6 +3069,11 @@ Important rules:
       }
 
       html += `
+          <div class="add-question-wrap">
+            <button type="button" id="addStimulusBtn" onclick="addStimulus()"
+              ${count >= MAX_CONDITIONS ? `disabled title="Up to ${MAX_CONDITIONS} conditions"` : ""}>+ Add Stimuli</button>
+          </div>
+
           <div class="condition-card">
             <div class="question-inputs-row">
               <div style="flex:0 0 auto;">
@@ -3039,6 +3108,60 @@ Important rules:
       document.getElementById("previewArea").innerHTML = "";
       if (!options.fresh) restoreConditionDrafts(count);
     }
+
+    // "+ Add Stimuli", "Duplicate Stimuli" and "Remove Stimuli": each card is one condition, and the
+    // "Enter Number of Conditions" field in Study Setup always matches the number of cards.
+    const MAX_CONDITIONS = 20;
+
+    function rebuildConditionCards(newCount, focusIndex = null) {
+      document.getElementById("conditionCount").value = newCount;
+      showConditionInputs({ keepDrafts: true });
+      updateInputEstimate();
+      updateTotalSamples();
+      if (focusIndex) {
+        document.getElementById(`conditionCard${focusIndex}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+        document.getElementById(`condition${focusIndex}Stimuli`)?.focus({ preventScroll: true });
+      }
+    }
+
+    function addStimulus(copyFrom = null) {
+      saveConditionDrafts();
+      const count = parseInt(document.getElementById("conditionCount").value) || 0;
+      if (count >= MAX_CONDITIONS) return;
+      const next = count + 1;
+      if (copyFrom) {
+        const src = _conditionDrafts[copyFrom] || {};
+        _conditionDrafts[next] = { name: src.name ? `${src.name} (copy)` : "", code: String(next), stimuli: src.stimuli || "" };
+      } else {
+        delete _conditionDrafts[next];   // a new card starts empty
+      }
+      rebuildConditionCards(next, next);
+    }
+
+    function duplicateStimulus(conditionNumber) {
+      addStimulus(conditionNumber);
+    }
+
+    function removeStimulus(conditionNumber) {
+      saveConditionDrafts();
+      const count = parseInt(document.getElementById("conditionCount").value) || 0;
+      if (count <= 1) return;
+      // Later cards move up one place; a code still at its default (= its number) follows the new number
+      for (let j = conditionNumber; j < count; j++) {
+        const d = _conditionDrafts[j + 1] || { name: "", code: String(j + 1), stimuli: "" };
+        _conditionDrafts[j] = { ...d, code: d.code === String(j + 1) ? String(j) : d.code };
+      }
+      delete _conditionDrafts[count];
+      rebuildConditionCards(count - 1);
+    }
+
+    // The Stimuli section is always shown, starting with Condition 1
+    window.addEventListener("load", () => {
+      const countEl = document.getElementById("conditionCount");
+      if (!countEl.value) countEl.value = 1;
+      if (!document.getElementById("conditionFields").children.length) showConditionInputs({ fresh: true });
+      updateTotalSamples();
+    });
 
     // Shared media: images, audio and video work the same way — "No. of …" fields, "Upload … N" inputs,
     // and {ImageN} / {AudioN} / {VideoN} placeholders in the stimuli.
@@ -3900,7 +4023,7 @@ Important rules:
         condition_name: preview.conditionName,
         condition_stimuli: preview.stimuli,
         model_name: getSelectedModelName(),
-        temperature: document.getElementById("temperature")?.value || "0",
+        temperature: temperatureForOutput(),
         reasoning_effort: previewReasoningColumnText(),
         validation: "",
         invalid_questions: "",
@@ -4017,13 +4140,156 @@ Important rules:
       XLSX.writeFile(workbook, filename);
     }
 
+    // Community menu in the top bar: opens the community section at the chosen tab
+    function toggleCommunityMenu(open) {
+      const menu = document.getElementById("communityMenu");
+      const button = document.getElementById("communityMenuBtn");
+      if (!menu || !button) return;
+      const show = open ?? menu.hidden;
+      menu.hidden = !show;
+      button.setAttribute("aria-expanded", String(show));
+      if (show) menu.querySelector("button")?.focus();
+    }
+
+    function openCommunityFromMenu(tab) {
+      toggleCommunityMenu(false);
+      if (typeof showCommunityTab === "function") showCommunityTab(tab);
+      const section = document.getElementById("commentsSection");
+      section?.scrollIntoView({ behavior: "smooth", block: "start" });
+      // The conversation and research tabs load their lists after opening, which makes the page longer: scroll again
+      setTimeout(() => {
+        if (section && Math.abs(section.getBoundingClientRect().top - 64) > 24) section.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 800);
+    }
+
+    document.addEventListener("click", (e) => { if (!e.target.closest?.(".sedg-nav-community")) toggleCommunityMenu(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.getElementById("communityMenu")?.hidden) { toggleCommunityMenu(false); document.getElementById("communityMenuBtn")?.focus(); } });
+
+    // Section menu: jump to a section (Stimuli appears once conditions are entered; until then, Study Setup)
+    function jumpToSection(event, id) {
+      event.preventDefault();
+      let target = document.getElementById(id);
+      if (id === "conditionFields" && !target?.children.length) target = document.getElementById("secStudySetup");
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return false;
+    }
+
+    // ── Temperature: what the selected model accepts ──────────────────────────────────────────────────────
+    // { min, max, label } for the selected provider/model; OpenAI's reasoning models (GPT-5.x, o-series) accept only 1.
+    function getTemperatureRange() {
+      const type = document.querySelector('input[name="llmProviderType"]:checked')?.value;
+      if (type === "local") return { min: 0, max: 2, label: "local models" };
+      if (type !== "cloud") return null;
+      const provider = document.getElementById("cloudModelProvider")?.value || "";
+      const model = (getSelectedModelName() || "").toLowerCase();
+      const bareModel = model.replace(/^[^/]+\//, "");
+      // Direct OpenAI rejects other values for its reasoning models; on OpenRouter such models just ignore temperature (see the note)
+      const isOpenAiReasoning = provider === "openai-gpt" && /^(gpt-[5-9]|o\d)/.test(bareModel);
+      if (isOpenAiReasoning) return { min: 1, max: 1, label: `${getSelectedModelName()} (a reasoning model)` };
+      if (provider === "anthropic-claude" || model.startsWith("anthropic/")) return { min: 0, max: 1, label: "Claude models" };
+      if (provider === "openai-gpt") return { min: 0, max: 2, label: "OpenAI models" };
+      if (provider === "google-gemini") return { min: 0, max: 2, label: "Gemini models" };
+      if (provider === "openrouter") return { min: 0, max: 2, label: "OpenRouter" };
+      return null;
+    }
+
+    // OpenRouter models whose listing says they don't take a temperature (it is ignored, so no range applies)
+    let _openRouterCatalogLoaded = null;
+    function openRouterModelIgnoresTemperature() {
+      const provider = document.getElementById("cloudModelProvider")?.value || "";
+      const type = document.querySelector('input[name="llmProviderType"]:checked')?.value;
+      if (type !== "cloud" || provider !== "openrouter" || !_openRouterCatalogLoaded) return false;
+      const params = _openRouterCatalogLoaded.get(getSelectedModelName())?.supported_parameters;
+      return Array.isArray(params) && !params.includes("temperature");
+    }
+
+    // What the output records as temperature: the value sent, or a note when the model ignores temperature
+    // (its own default is used; providers don't report that value)
+    const TEMPERATURE_NOT_USED = "not used (model's own default)";
+    function temperatureForOutput() {
+      if (openRouterModelIgnoresTemperature()) return TEMPERATURE_NOT_USED;
+      const value = parseFloat(document.getElementById("temperature")?.value);
+      return String(isNaN(value) ? 0 : value);
+    }
+
+    // "" when the temperature can be used; otherwise the message to show (and generation does not start)
+    function getTemperatureProblem() {
+      const field = document.getElementById("temperature");
+      const raw = (field?.value ?? "").trim();
+      const range = getTemperatureRange();
+      if (raw === "" || isNaN(parseFloat(raw))) return "Enter a temperature (0 is SEDG's default).";
+      if (!range || openRouterModelIgnoresTemperature()) return "";
+      const value = parseFloat(raw);
+      if (value < range.min || value > range.max) {
+        return range.min === range.max
+          ? `${range.label} only accepts temperature ${range.min}. Please set it to ${range.min}.`
+          : `Temperature must be between ${range.min} and ${range.max} for ${range.label}. Please change ${value}.`;
+      }
+      return "";
+    }
+
+    // Shown under the field: the range problem (red), or a note that the model ignores temperature (amber)
+    let _temperatureNoteSeq = 0;
+    async function updateTemperatureNote() {
+      const note = document.getElementById("temperatureNote");
+      if (!note) return;
+      const seq = ++_temperatureNoteSeq;
+      if (document.getElementById("cloudModelProvider")?.value === "openrouter" && !_openRouterCatalogLoaded) {
+        _openRouterCatalogLoaded = await loadOpenRouterCatalog().catch(() => null);
+        if (seq !== _temperatureNoteSeq) return;
+      }
+      const problem = getTemperatureProblem();
+      const field = document.getElementById("temperature");
+      field?.classList.toggle("input-invalid", !!problem);
+      if (problem) {
+        note.textContent = "⚠ " + problem; note.className = "model-capability-info error"; note.hidden = false;
+        return;
+      }
+      note.hidden = true; note.textContent = "";
+      // OpenRouter lists which settings each model supports; some ignore temperature and use their own default
+      const type = document.querySelector('input[name="llmProviderType"]:checked')?.value;
+      const provider = document.getElementById("cloudModelProvider")?.value || "";
+      const model = getSelectedModelName();
+      if (type !== "cloud" || provider !== "openrouter" || !model) return;
+      const catalog = await loadOpenRouterCatalog().catch(() => null);
+      if (seq !== _temperatureNoteSeq) return;
+      const params = catalog?.get(model)?.supported_parameters;
+      if (Array.isArray(params) && !params.includes("temperature")) {
+        note.textContent = "This model does not accept a temperature setting: it will use its own default, whatever is entered here.";
+        note.className = "model-capability-info warn"; note.hidden = false;
+      }
+    }
+
+    // Any change that can affect the allowed range refreshes the note
+    document.addEventListener("input", (e) => { if (e.target?.id === "temperature" || /ModelChoiceOther$/.test(e.target?.id || "")) updateTemperatureNote(); });
+    document.addEventListener("change", (e) => {
+      const id = e.target?.id || "";
+      if (id === "temperature" || id === "cloudModelProvider" || id === "modelChoice" || /ModelChoice$/.test(id) || e.target?.name === "llmProviderType") updateTemperatureNote();
+    });
+    window.addEventListener("load", () => updateTemperatureNote());
+
     function handleStudyInfoUpload(input) {
       const file = input.files?.[0];
       input.value = "";
       if (!file) return;
+      setStudyConfigLoading(true);
+      const shownAt = Date.now();
       parseStudyDocx(file)
         .then(config => { populateStudyFromConfig(config); })
-        .catch(err => alert("Could not load study config: " + (err.message || "Make sure you upload a SEDG Study Info .docx file.")));
+        .catch(err => alert("Could not load study config: " + (err.message || "Make sure you upload a SEDG Study Info .docx file.")))
+        .finally(() => setTimeout(() => setStudyConfigLoading(false), Math.max(0, 600 - (Date.now() - shownAt))));
+    }
+
+    // While a Study Info file loads: the button says "Loading…" and its blue dot fills like a progress ring
+    function setStudyConfigLoading(loading) {
+      const button = document.getElementById("loadStudyConfigBtn");
+      const dot = document.getElementById("loadStudyConfigHelp");
+      if (button) {
+        if (!button.dataset.label) button.dataset.label = button.textContent.trim();
+        button.textContent = loading ? "Loading…" : button.dataset.label;
+        button.disabled = loading;
+      }
+      dot?.classList.toggle("is-loading", loading);
     }
 
     async function parseStudyDocx(file) {
@@ -4355,7 +4621,7 @@ Important rules:
       const personaSelection = document.getElementById("personaSelection")?.value || "default";
 
       const selectedProvider = document.querySelector('input[name="llmProviderType"]:checked');
-      const providerLabel = selectedProvider?.value === "cloud" ? "Proprietary LLM (Cloud)" : "Open LLM (Local Machine)";
+      const providerLabel = selectedProvider?.value === "cloud" ? "Run LLM using a Cloud Provider" : "Run LLM in Local Machine";
       const modelName = getSelectedModelName() || "Not selected";
 
       const personaDataset = PREDEFINED_PERSONA_DATASETS[getSelectedPersonaDatasetKey()];
@@ -4375,7 +4641,7 @@ Important rules:
 
         new Paragraph({ text: "Study Information", heading: HeadingLevel.HEADING_2 }),
         new Paragraph({ text: `Study Name: ${studyName}` }),
-        new Paragraph({ text: `LLM Provider: ${providerLabel}` }),
+        new Paragraph({ text: `LLM Setup: ${providerLabel}` }),
         new Paragraph({ text: `Model: ${modelName}` }),
         new Paragraph({ text: `Temperature: ${temperature}` }),
         new Paragraph({ text: `Random Seed: ${getSeed()}` }),
@@ -4738,6 +5004,14 @@ Important rules:
 
       if (!selectedModel || !selectedModel.value) {
         alert("Please select a language model.");
+        return;
+      }
+
+      const temperatureProblem = getTemperatureProblem();
+      if (temperatureProblem) {
+        updateTemperatureNote();
+        alert(temperatureProblem + " (Study Setup → Response Randomness / Temperature)");
+        document.getElementById("temperature")?.focus();
         return;
       }
 
@@ -6185,7 +6459,8 @@ Important rules:
         temperature: temperature,
         seed: seed
       }));
-      const columnsWithProvenance = [...generationColumns, "data_source", "sedg_version", "provider", "model", "temperature", "seed"];
+      const columnsWithProvenance = [...generationColumns,
+        ...["data_source", "sedg_version", "provider", "model", "temperature", "seed"].filter(column => !generationColumns.includes(column))];
 
       try {
         if (!window.XLSX) throw new Error("Excel library (XLSX) is not loaded");
@@ -6199,6 +6474,7 @@ Important rules:
           { key: "provider", value: provider },
           { key: "model", value: model },
           { key: "temperature", value: temperature },
+          ...(temperature === TEMPERATURE_NOT_USED ? [{ key: "temperature_entered", value: context.temperatureEntered ?? "" }] : []),
           { key: "seed", value: seed },
           { key: "prompt_template_hash", value: context.promptTemplateHash ?? "" },
           { key: "generated_at_utc", value: new Date().toISOString() },
@@ -6418,7 +6694,8 @@ Important rules:
         studyName: document.getElementById("studyName")?.value.trim() || "",
         provider: document.getElementById("cloudModelProvider")?.value || "",
         model: getSelectedModelName(),
-        temperature: document.getElementById("temperature")?.value || "0",
+        temperature: temperatureForOutput(),
+        temperatureEntered: document.getElementById("temperature")?.value ?? "",
         seed: getSeed(),
         promptTemplateHash: hashString(document.getElementById("genericInstruction")?.value || ""),
         conditionCount: parseInt(document.getElementById("conditionCount")?.value) || 0,
@@ -6541,6 +6818,15 @@ Important rules:
 
       if (!modelName) {
         showCloudGenerationError("Please select a model for the chosen cloud provider.");
+        return;
+      }
+
+      await updateTemperatureNote();   // loads OpenRouter's model list if needed, so the check below knows which models ignore temperature
+      const temperatureProblem = getTemperatureProblem();
+      if (temperatureProblem) {
+        _log(`TEMPERATURE CHECK FAILED: ${temperatureProblem}`);
+        updateTemperatureNote();
+        showCloudGenerationError(temperatureProblem + " (Study Setup → Response Randomness / Temperature)");
         return;
       }
 
@@ -7138,7 +7424,7 @@ here; if you are not sure, say so and suggest "Raise an issue" (link at the bott
 form that sends the report to the SEDG team as a GitHub issue).
 
 APP LAYOUT (top to bottom)
-1. Select LLM Provider: "Open LLM (Local Machine)" or "Proprietary LLM using Cloud".
+1. LLM Setup: "Run LLM in Local Machine" or "Run LLM using a Cloud Provider".
    - Local: needs the OLSEDG Helper desktop app running (it serves http://localhost:8000) and Ollama models.
      "Validate Setup" checks the helper. If it says the helper is not running: start the OLSEDG Helper app, allow it
      in macOS Security settings if blocked, keep port 8000 free, and use Chrome/Edge/Firefox (Safari can block
@@ -7228,7 +7514,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
 
     // ---- credentials ----
     // Chat account = { provider, key, baseUrl?, model?, via: "key" | "signin" }, kept for this tab only.
-    // Without one, the cloud API key entered in "Proprietary LLM using Cloud" is used automatically.
+    // Without one, the cloud API key entered in "Run LLM using a Cloud Provider" is used automatically.
     function readHelpAccount() {
       try { return JSON.parse(sessionStorage.getItem(HELP_ACCOUNT_STORAGE) || "null"); } catch (_) { return null; }
     }
@@ -7550,7 +7836,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
             <button type="button" onclick="signInWithOpenRouter()">Sign in with OpenRouter</button>
             ${creds ? `<button type="button" onclick="showSedgHelpConnect(false)">Cancel</button>` : ""}
           </div>
-          ${creds ? "" : `<div class="sedg-help-hint">Already entered a key in <strong>Proprietary LLM using Cloud</strong> above? It's used automatically.</div>`}`;
+          ${creds ? "" : `<div class="sedg-help-hint">Already entered a key in <strong>Run LLM using a Cloud Provider</strong> above? It's used automatically.</div>`}`;
       }
       // Once connected, only the chat shows; the header account button brings the details back
       box.hidden = !!creds && !_sedgHelpConnectOpen && !_sedgHelpAccountOpen;
