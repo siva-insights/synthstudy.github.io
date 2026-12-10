@@ -245,6 +245,11 @@
       background: #b91c1c;
     }
 
+    .remove-question-btn:disabled, .add-question-wrap button:disabled {
+      background: #cbd5e1;
+      cursor: not-allowed;
+    }
+
     .comment-list-scroll {
       max-height: 540px;
       overflow-y: auto;
@@ -928,7 +933,7 @@
         <tr>
           <td><label for="conditionCount">Enter Number of Conditions:</label></td>
           <td>
-            <input type="number" id="conditionCount" min="1" max="20" required
+            <input type="number" id="conditionCount" min="1" max="20" required value="1"
               placeholder="Enter number of conditions"
               oninput="showConditionInputs(); updateInputEstimate(); updateTotalSamples();">
           </td>
@@ -1063,7 +1068,7 @@
       </div>
     </div>
 
-    <!-- Conditions & Stimuli: injected by showConditionInputs() when conditionCount changes -->
+    <!-- Conditions & Stimuli: injected by showConditionInputs() when conditionCount changes or a card is added / duplicated / removed -->
     <div id="conditionFields"></div>
 
     <!-- Questions & Response Scale: dynamically added question cards -->
@@ -2995,7 +3000,7 @@ Important rules:
       if (options.fresh) {
         for (const key of Object.keys(_conditionDrafts)) delete _conditionDrafts[key];
         _stimuliDraft = null;
-      } else {
+      } else if (!options.keepDrafts) {
         saveConditionDrafts();
       }
       const count = parseInt(document.getElementById("conditionCount").value);
@@ -3036,7 +3041,16 @@ Important rules:
 
       for (let i = 1; i <= count; i++) {
         html += `
-          <div class="condition-card">
+          <div class="condition-card" id="conditionCard${i}">
+            <div class="question-header">
+              <label>Condition ${i}</label>
+              <div class="question-actions">
+                <button type="button" class="duplicate-question-btn" onclick="duplicateStimulus(${i})"
+                  ${count >= MAX_CONDITIONS ? `disabled title="Up to ${MAX_CONDITIONS} conditions"` : ""}>Duplicate Stimuli</button>
+                <button type="button" class="remove-question-btn" onclick="removeStimulus(${i})"
+                  ${count <= 1 ? 'disabled title="A study needs at least one condition"' : ""}>Remove Stimuli</button>
+              </div>
+            </div>
             <div class="question-inputs-row">
               <div style="flex:2;">
                 <label>Condition ${i} name:</label>
@@ -3057,6 +3071,11 @@ Important rules:
       }
 
       html += `
+          <div class="add-question-wrap">
+            <button type="button" id="addStimulusBtn" onclick="addStimulus()"
+              ${count >= MAX_CONDITIONS ? `disabled title="Up to ${MAX_CONDITIONS} conditions"` : ""}>+ Add Stimuli</button>
+          </div>
+
           <div class="condition-card">
             <div class="question-inputs-row">
               <div style="flex:0 0 auto;">
@@ -3091,6 +3110,60 @@ Important rules:
       document.getElementById("previewArea").innerHTML = "";
       if (!options.fresh) restoreConditionDrafts(count);
     }
+
+    // "+ Add Stimuli", "Duplicate Stimuli" and "Remove Stimuli": each card is one condition, and the
+    // "Enter Number of Conditions" field in Study Setup always matches the number of cards.
+    const MAX_CONDITIONS = 20;
+
+    function rebuildConditionCards(newCount, focusIndex = null) {
+      document.getElementById("conditionCount").value = newCount;
+      showConditionInputs({ keepDrafts: true });
+      updateInputEstimate();
+      updateTotalSamples();
+      if (focusIndex) {
+        document.getElementById(`conditionCard${focusIndex}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+        document.getElementById(`condition${focusIndex}Stimuli`)?.focus({ preventScroll: true });
+      }
+    }
+
+    function addStimulus(copyFrom = null) {
+      saveConditionDrafts();
+      const count = parseInt(document.getElementById("conditionCount").value) || 0;
+      if (count >= MAX_CONDITIONS) return;
+      const next = count + 1;
+      if (copyFrom) {
+        const src = _conditionDrafts[copyFrom] || {};
+        _conditionDrafts[next] = { name: src.name ? `${src.name} (copy)` : "", code: String(next), stimuli: src.stimuli || "" };
+      } else {
+        delete _conditionDrafts[next];   // a new card starts empty
+      }
+      rebuildConditionCards(next, next);
+    }
+
+    function duplicateStimulus(conditionNumber) {
+      addStimulus(conditionNumber);
+    }
+
+    function removeStimulus(conditionNumber) {
+      saveConditionDrafts();
+      const count = parseInt(document.getElementById("conditionCount").value) || 0;
+      if (count <= 1) return;
+      // Later cards move up one place; a code still at its default (= its number) follows the new number
+      for (let j = conditionNumber; j < count; j++) {
+        const d = _conditionDrafts[j + 1] || { name: "", code: String(j + 1), stimuli: "" };
+        _conditionDrafts[j] = { ...d, code: d.code === String(j + 1) ? String(j) : d.code };
+      }
+      delete _conditionDrafts[count];
+      rebuildConditionCards(count - 1);
+    }
+
+    // The Stimuli section is always shown, starting with Condition 1
+    window.addEventListener("load", () => {
+      const countEl = document.getElementById("conditionCount");
+      if (!countEl.value) countEl.value = 1;
+      if (!document.getElementById("conditionFields").children.length) showConditionInputs({ fresh: true });
+      updateTotalSamples();
+    });
 
     // Shared media: images, audio and video work the same way — "No. of …" fields, "Upload … N" inputs,
     // and {ImageN} / {AudioN} / {VideoN} placeholders in the stimuli.
