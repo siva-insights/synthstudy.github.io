@@ -1042,6 +1042,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 "model": data.model_name,
                 "temperature": data.temperature,
                 "seed": seed,
+                "seed_used_for": "persona and condition assignment only (not sent to the model)",
                 "prompt_template_hash": hashlib.md5(last_prompt.encode()).hexdigest()[:12],
                 "generated_at_utc": datetime.utcnow().isoformat(),
                 # Settings actually used, as Ollama reports them
@@ -1130,7 +1131,10 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 r["questions"],
                 max_retries=max_retries,
                 images=r["images"],
-                seed=seed,
+                # The run seed only decides persona and condition assignment. It is not sent to the
+                # model: one shared seed made respondents with identical prompts (No persona, reused
+                # personas) and retries give identical answers.
+                seed=None,
                 num_ctx=run_num_ctx,
                 think=think_sent,
                 with_thinking=True,
