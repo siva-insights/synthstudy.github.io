@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Synthetic Experimental Data Generator</title>
   <meta name="description" content="SEDG helps behavioral researchers generate synthetic participant responses with local and cloud LLMs, so stimuli, survey items and predictions can be piloted before human-subject data collection.">
   <meta name="theme-color" content="#ffffff">
@@ -48,7 +48,7 @@
       /* Type */
       --font-sans: "Inter Variable", "Inter Fallback", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-      --text-xs: 12px; --text-sm: 13px; --text-md: 14px; --text-base: 15px; --text-lg: 17px; --text-xl: 22px; --text-2xl: 30px;
+      --text-xs: 0.75rem; --text-sm: 0.8125rem; --text-md: 0.875rem; --text-base: 0.9375rem; --text-lg: 1.0625rem; --text-xl: 1.375rem; --text-2xl: 1.875rem;
 
       /* Neutrals */
       --canvas: #f4f5f7;
@@ -76,7 +76,7 @@
       --accent-soft-2: #dde6fb;
       --accent-border: #b9cbf5;
       --accent-text: #2346c4;
-      --ring: 0 0 0 3px rgba(35, 70, 196, 0.24);
+      --ring: 0 0 0 1px var(--accent), 0 0 0 4px rgba(35, 70, 196, 0.24);
 
       /* Semantic */
       --success: #067647; --success-bg: #ecfdf3; --success-border: #abefc6; --success-solid: #12b76a;
@@ -106,6 +106,7 @@
     /* ---------- Base ---------- */
     *, *::before, *::after { box-sizing: border-box; }
     [hidden] { display: none !important; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
     html {
       -webkit-text-size-adjust: 100%;
       -webkit-tap-highlight-color: transparent;
@@ -146,8 +147,10 @@
       font: inherit; font-size: var(--text-base); line-height: 1.4; color: var(--text);
       background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--r-sm);
       box-shadow: var(--shadow-xs);
-      font-variant-numeric: tabular-nums;
     }
+    /* Figures line up in number fields and read-only results; prose fields keep Inter's proportional punctuation
+       (tnum also widens '-', '.' and ',' in Inter) */
+    input[type="number"], input[readonly] { font-variant-numeric: tabular-nums; }
     input::placeholder, textarea::placeholder { color: var(--placeholder); opacity: 1; }
     input[type="text"]:focus, input[type="number"]:focus, input[type="password"]:focus, textarea:focus, select:focus {
       outline: none; border-color: var(--accent); box-shadow: var(--ring);
@@ -185,8 +188,9 @@
     input, select, textarea { font-family: inherit; }
     input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
     input.input-invalid { border-color: var(--danger-solid) !important; box-shadow: 0 0 0 3px rgba(217, 45, 32, 0.14); }
+    input.input-invalid:focus { box-shadow: 0 0 0 1px var(--danger-solid), 0 0 0 4px rgba(217, 45, 32, 0.18); }
     @media (pointer: coarse) {
-      input[type="text"], input[type="number"], input[type="password"], textarea, select { font-size: 16px; min-height: 44px; }
+      input[type="text"], input[type="number"], input[type="password"], textarea, select { font-size: max(16px, 1rem); min-height: 44px; }
     }
 
     /* Switch (used for on/off settings) */
@@ -233,6 +237,12 @@
     .btn-primary:active:not(:disabled) { background: var(--accent-press); }
     .btn-lg { min-height: 46px; padding: 10px 22px; font-size: var(--text-base); font-weight: 600; border-radius: var(--r-md); }
     .btn-sm { min-height: 32px; padding: 5px 11px; font-size: var(--text-sm); }
+    /* Icon drawn in CSS: setStudyConfigLoading() rewrites the button's textContent, which would drop an inline <svg> */
+    #loadStudyConfigBtn::before {
+      content: ""; width: 16px; height: 16px; flex: none; background-color: currentColor;
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15.5V4M7 9l5-5 5 5M5 20h14'/%3E%3C/svg%3E") center / contain no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15.5V4M7 9l5-5 5 5M5 20h14'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
     .btn-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-3); }
     @media (hover: hover) and (pointer: fine) { .btn-ghost:hover:not(:disabled) { background: var(--surface-3); border-color: transparent; } }
 
@@ -255,10 +265,9 @@
     }
     .sedg-nav-brand {
       flex: none; display: inline-flex; align-items: center; gap: 10px;
-      color: var(--text); text-decoration: none; font-weight: 700; font-size: 16px; letter-spacing: -0.01em;
+      color: var(--text); text-decoration: none; font-weight: 700; font-size: 1rem; letter-spacing: -0.01em;
     }
     .brand-mark { width: 30px; height: 30px; flex: none; display: block; }
-    .brand-sub { font-weight: 500; color: var(--text-4); font-size: var(--text-sm); letter-spacing: 0; padding-left: 10px; border-left: 1px solid var(--border); }
     .sedg-nav-links {
       flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 2px;
       overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
@@ -271,7 +280,7 @@
     }
     .nav-step {
       display: inline-grid; place-items: center; width: 19px; height: 19px; border-radius: 6px;
-      background: var(--surface-3); color: var(--text-3); font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums;
+      background: var(--surface-3); color: var(--text-3); font-size: 0.71875rem; font-weight: 650; font-variant-numeric: tabular-nums;
     }
     .sedg-nav-links a[aria-current="true"] { color: var(--accent-text); background: var(--accent-soft); }
     .sedg-nav-links a[aria-current="true"] .nav-step { background: var(--accent); color: #fff; }
@@ -281,6 +290,7 @@
       font-size: var(--text-xs); font-weight: 500; color: var(--text-3); white-space: nowrap;
       padding: 5px 10px; border: 1px solid var(--border); border-radius: var(--r-full); background: var(--surface);
       font-variant-numeric: tabular-nums;
+      min-width: 20em; text-align: center;   /* reserve the width of realistic counts, so the step links do not re-center when the numbers arrive */
     }
     .sedg-nav-community { position: relative; flex: none; }
     .sedg-nav-menu-btn { min-height: 36px; padding: 6px 10px 6px 12px; gap: 6px; }
@@ -304,8 +314,8 @@
     @media (hover: hover) and (pointer: fine) { .sedg-nav-menu button:hover { background: var(--surface-3); color: var(--text); } }
     /* Header adaptation, measured against the bar's width: the views pill goes first, then the step numbers;
        below that the step links scroll sideways under an edge fade. One row down to 601px, two rows on phones. */
-    @container sedgnav (max-width: 1259px) { .site-metrics { display: none; } }
-    @container sedgnav (max-width: 1079px) { .sedg-nav-links a { padding: 6px 6px; gap: 5px; font-size: 13.5px; } .sedg-nav-inner { padding: 0 16px; } }
+    @container sedgnav (max-width: 1339px) { .site-metrics { display: none; } }   /* below this the reserved pill width would push the step links into scrolling */
+    @container sedgnav (max-width: 1079px) { .sedg-nav-links a { padding: 6px 6px; gap: 5px; font-size: 0.84375rem; } .sedg-nav-inner { padding: 0 16px; } }
     @container sedgnav (max-width: 1029px) { .nav-step { display: none; } }
     @container sedgnav (max-width: 980px) { .sedg-nav-links { justify-content: flex-start; } .sedg-nav-inner { gap: 12px; } }
     @media (max-width: 1100px) { .sedg-nav-end { padding-right: 52px; } }
@@ -331,7 +341,7 @@
     .page-head { margin-bottom: 24px; }
     .page-eyebrow { margin: 0 0 8px; font-size: var(--text-sm); font-weight: 600; letter-spacing: 0.01em; color: var(--accent-text); }
     .page-head h1 { font-size: var(--text-2xl); line-height: 1.15; font-weight: 700; letter-spacing: -0.025em; }
-    .page-lead { margin: 12px 0 0; max-width: 640px; color: var(--text-3); font-size: 15.5px; line-height: 1.6; }
+    .page-lead { margin: 12px 0 0; max-width: 640px; color: var(--text-3); font-size: 0.96875rem; line-height: 1.6; }
     .cite-button-wrap { margin-top: 16px; }
     .page-head-text { min-width: 0; }
 
@@ -339,7 +349,6 @@
     .panel {
       margin-top: 16px; background: var(--surface);
       border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: var(--shadow-panel);
-      scroll-margin-top: calc(var(--header-h) + 16px);
     }
     .panel-head { display: flex; align-items: flex-start; gap: 14px; padding: 20px 24px 18px; border-bottom: 1px solid var(--border); }
     .panel-head-text { flex: 1; min-width: 0; }
@@ -353,19 +362,21 @@
       font-size: var(--text-md); font-weight: 650; font-variant-numeric: tabular-nums;
     }
     .step-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin-top: 1px; border-radius: 9px; background: var(--surface-3); color: var(--text-3); border: 1px solid var(--border); }
-    .panel-eyebrow { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.05em; color: var(--text-4); }
+    /* The local sub-panel's product name sits in the description slot, so it reads as one (kicker, title, description) */
+    .panel-eyebrow { display: block; margin-top: 3px; font-size: var(--text-sm); font-weight: 500; letter-spacing: 0.01em; line-height: 1.5; color: var(--text-3); }
 
     /* Sub-panels that continue step 1 (local / cloud) */
     .panel-sub { margin-top: 12px; position: relative; transition: opacity var(--dur-panel) var(--ease-out), transform var(--dur-panel) var(--ease-out); }
     /* A short connector from step 1's badge down to the 1.1 badge makes the branch explicit */
     .panel-sub::before { content: ""; position: absolute; left: 38px; top: -13px; width: 2px; height: 12px; background: var(--accent-border); border-radius: 1px; }
-    .step-num.is-sub { width: 30px; font-size: 12.5px; letter-spacing: -0.02em; background: #fff; }
+    .step-num.is-sub { width: 30px; font-size: 0.78125rem; letter-spacing: -0.02em; background: #fff; }
     .panel-kicker { display: block; margin-bottom: 1px; font-size: var(--text-xs); font-weight: 600; color: var(--text-4); letter-spacing: 0.01em; }
     @starting-style { .panel-sub { opacity: 0; transform: translateY(-4px); } }
 
     /* Field layout */
     .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; }
     .field { min-width: 0; }
+    .field.stimuli-assign-field { margin: 18px 0 6px; max-width: 420px; }
     .field.span-2 { grid-column: 1 / -1; }
     .field + .field, .field-stack > * + * { margin-top: 0; }
     .field-stack { display: grid; gap: 18px; }
@@ -375,10 +386,8 @@
       border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2);
     }
     .toggle-field label { margin: 0; }
-    .toggle-hint { display: block; margin-top: 2px; font-size: var(--text-sm); font-weight: 400; color: var(--text-3); }
     .hint, .stimuli-hint { margin: 2px 0 8px; font-size: var(--text-sm); color: var(--text-3); line-height: 1.5; }
     .subsection { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--border); }
-    .subsection-title { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font-size: var(--text-md); font-weight: 600; color: var(--text); }
 
     /* Notes and callouts */
     .note {
@@ -386,7 +395,20 @@
       background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm);
     }
     .note:empty { display: none; }
+    .note.is-flush { margin-top: 0; }
+    /* Notes classed by the sedg-ui script from their text (Validate Setup results, the topic-title check) use the
+       status colours */
+    .note.is-error { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
+    .note.is-success { background: var(--success-bg); border-color: var(--success-border); color: #05603a; }
+    .note.is-progress { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-text); }
+    .note.is-error b, .note.is-success b, .note.is-progress b { color: inherit; }
     .note b, .note strong { color: var(--text-2); }
+    /* Reading measure: plain help text stops near 72 characters a line; tinted notes keep their full-width box and
+       cap the text inside it */
+    .cost-note, .run-outcome > span, .callout-body { max-width: 72ch; text-wrap: pretty; }
+    @media (min-width: 601px) {
+      #genericInstructionNote, .note.note-measure { padding-inline-end: max(12px, calc(100% - 72ch)); text-wrap: pretty; }
+    }
     .callout {
       display: flex; align-items: flex-start; gap: 12px; margin: 0 0 16px; padding: 12px 14px;
       font-size: var(--text-md); line-height: 1.55; border-radius: var(--r-lg); border: 1px solid;
@@ -397,7 +419,7 @@
     .callout-warn > .icon { color: var(--warn); }
     .callout-warn b { color: #5f2409; }
     .callout-dismiss {
-      flex: none; width: 32px; min-height: 32px; height: 32px; padding: 0; margin: -5px -6px -5px 0;
+      flex: none; width: 32px; min-height: 32px; height: 32px; padding: 0; margin: -5px -6px -5px auto;
       background: transparent; border: 0; box-shadow: none; color: #93370d; border-radius: var(--r-sm);
     }
     @media (hover: hover) and (pointer: fine) { .callout-dismiss:hover:not(:disabled) { background: rgba(181, 71, 8, 0.1); color: #7a2e0e; border: 0; } }
@@ -411,7 +433,9 @@
       cursor: pointer; font-weight: 400; color: var(--text-3);
       transition: transform var(--dur-press) var(--ease-out);
     }
-    .option-card:active { transform: scale(0.99); }
+    /* No press scale while the card's "?" is pressed or its bubble is open: a transformed ancestor would become the
+       containing block of the fixed-position bubble and throw it off screen */
+    .option-card:active:not(:has(.tooltip:active, .tooltip.is-open)) { transform: scale(0.99); }
     @media (hover: hover) and (pointer: fine) { .option-card:hover { border-color: var(--border-hover); background: var(--surface-2); } }
     .option-card:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
     .option-card:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -425,6 +449,7 @@
       flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin: -6px 0 0 auto; border-radius: 10px;
       background: var(--surface-3); color: var(--text-3);
     }
+    .option-card:has(input:checked) .tooltip { color: var(--text-3); }
     .option-card:has(input:checked) .option-icon { background: #fff; color: var(--accent); box-shadow: 0 0 0 1px var(--accent-border); }
     .option-body { flex: 1; min-width: 0; display: block; }
     .option-title { display: block; color: var(--text); font-weight: 600; font-size: var(--text-base); line-height: 1.4; }
@@ -465,16 +490,16 @@
     .setup-tip > p:last-child { margin-bottom: 14px; }
     .setup-tip code {
       display: block; margin-top: 4px; margin-bottom: 10px; padding: 10px 12px; overflow-x: auto; white-space: pre;
-      background: #101828; color: #e4e7ec; border-radius: var(--r-sm); font-size: 12.5px;
+      background: #101828; color: #e4e7ec; border-radius: var(--r-sm); font-size: 0.78125rem;
     }
     .inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
 
     /* Tooltips: "?" trigger; the bubble is positioned by the sedg-ui script (fixed, clamped to the viewport) */
     .tooltip {
       position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
-      width: 18px; height: 18px; margin: -4px 0 -4px 4px; vertical-align: -2px;
+      width: 18px; height: 18px; margin: -4px 0 -4px 4px; vertical-align: 2px;
       border-radius: 50%; border: 1.5px solid currentColor; color: var(--text-4);
-      font-size: 11px; font-weight: 700; line-height: 1; font-style: normal; letter-spacing: 0; text-transform: none;
+      font-size: 0.6875rem; font-weight: 700; line-height: 1; font-style: normal; letter-spacing: 0; text-transform: none;
       cursor: help; user-select: none; -webkit-user-select: none;
     }
     .tooltip::after { content: ""; position: absolute; inset: -8px; }
@@ -524,11 +549,11 @@
     .token {
       display: inline-block; padding: 1px 6px; border-radius: 5px; vertical-align: 1px;
       background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-border);
-      font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; line-height: 1.5;
+      font-family: var(--font-mono); font-size: 0.78125rem; font-weight: 600; line-height: 1.5;
     }
     .item-index {
       flex: none; display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 6px; border-radius: 6px;
-      background: var(--surface-3); color: var(--text-3); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums;
+      background: var(--surface-3); color: var(--text-3); font-size: 0.75rem; font-weight: 650; font-variant-numeric: tabular-nums;
     }
     .question-actions { display: flex; align-items: center; gap: 2px; flex: none; }
     .duplicate-question-btn, .remove-question-btn {
@@ -556,16 +581,18 @@
     }
     @media (hover: hover) and (pointer: fine) { .add-question-wrap button:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-press); border-style: dashed; } }
     .add-question-wrap button:disabled { color: var(--text-4); }
+    /* Full-width buttons press less, like the other large surfaces (option and download cards) */
+    .add-question-wrap button:active:not(:disabled) { transform: scale(0.99); }
 
     /* Scale label editor */
     .scale-horizontal { display: flex; gap: 8px; overflow-x: auto; margin-top: 14px; padding: 2px 2px 8px; scrollbar-width: thin; }
-    .scale-col { display: flex; flex-direction: column; align-items: center; flex: 1 0 84px; min-width: 84px; }
-    .scale-gap { flex: 0 0 auto; min-width: 32px; justify-content: center; color: var(--text-4); font-size: 18px; padding-top: 20px; }
+    .scale-col { display: flex; flex-direction: column; align-items: center; flex: 1 0 112px; min-width: 112px; }
+    .scale-gap { flex: 0 0 auto; min-width: 32px; justify-content: center; color: var(--text-4); font-size: 1.125rem; padding-top: 20px; }
     .scale-code {
       display: inline-grid; place-items: center; min-width: 26px; height: 20px; padding: 0 6px; margin-bottom: 6px; border-radius: 6px;
-      background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums;
+      background: var(--accent-soft); color: var(--accent-text); font-size: 0.75rem; font-weight: 650; font-variant-numeric: tabular-nums;
     }
-    input.scale-label-input { min-height: 36px; padding: 7px 8px; font-size: var(--text-sm); text-align: center; }
+    input.scale-label-input { min-height: 36px; padding: 7px 8px; font-size: var(--text-sm); text-align: left; }   /* the start of a long label stays visible */
     .scale-hint { font-size: var(--text-xs); color: var(--text-3); margin-top: 2px; }
 
     /* Media (images, audio, video) */
@@ -588,7 +615,7 @@
     .media-restore-note.warn { color: var(--warn); }
 
     /* Step 5: instruction template */
-    #genericInstruction { font-family: var(--font-mono); font-size: 13.5px; line-height: 1.65; min-height: 300px; padding: 12px 14px; tab-size: 4; background: var(--surface-2); }
+    #genericInstruction { font-family: var(--font-mono); font-size: 0.84375rem; line-height: 1.65; min-height: 300px; padding: 12px 14px; tab-size: 4; background: var(--surface-2); }
     #genericInstruction:focus { background: var(--surface); }
     #genericInstructionNote { margin: 0 0 12px; }
     .instruction-cache-info, .instruction-cache-warning { margin-top: 10px; padding: 9px 11px; border-radius: var(--r-sm); font-size: var(--text-sm); line-height: 1.5; border: 1px solid; }
@@ -598,14 +625,15 @@
 
     /* Step 6: run */
     .input-estimate-box {
-      display: block; position: relative; padding: 14px 16px 14px 52px;
+      display: block; position: relative; padding: 14px 16px 14px 56px;
       background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-lg);
       font-size: var(--text-md); line-height: 1.6; color: var(--text-2);
-      scroll-margin-top: calc(var(--header-h) + 100px);
+      scroll-margin-top: 84px; /* added to html scroll-padding-top: lands header + 100px below the top */
     }
     .input-estimate-box::before {
-      content: ""; position: absolute; left: 16px; top: 15px; width: 22px; height: 22px; border-radius: 6px;
-      background: var(--accent-soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%232346c4' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6'/%3E%3C/svg%3E") center / 14px no-repeat;
+      /* Same 28px status tile as the cost-estimate and status-card headers */
+      content: ""; position: absolute; left: 16px; top: 11px; width: 28px; height: 28px; border-radius: 8px;
+      background: var(--accent-soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%232346c4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6'/%3E%3C/svg%3E") center / 16px no-repeat;
     }
     .input-estimate-box strong { font-size: var(--text-base); color: var(--text); font-variant-numeric: tabular-nums; }
     .est-meta { display: block; font-size: var(--text-xs); color: var(--text-3); line-height: 1.5; margin: 2px 0 4px; }
@@ -614,15 +642,14 @@
     .est-muted { color: var(--text-3); }
     .est-status { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; font-size: var(--text-md); }
     .est-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-4); transform: translateY(-1px); }
-    .est-status.est-ok::before { background: var(--success-solid); }
-    .est-status.est-warn::before { display: none; }
+    .est-status.est-ok::before, .est-status.est-warn::before { display: none; }
     .muted { color: var(--text-3); }
 
     .cost-estimate-panel { margin-top: 12px; padding: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); color: var(--text-2); }
-    .cost-estimate-title { display: flex; align-items: center; gap: 8px; font-weight: 650; color: var(--text); font-size: var(--text-base); }
-    .cost-estimate-title .icon { color: var(--text-4); }
+    .cost-estimate-title { display: flex; align-items: center; gap: 10px; font-weight: 650; color: var(--text); font-size: var(--text-base); }
+    .cost-estimate-title .icon { width: 28px; height: 28px; padding: 6px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-text); }
     .cost-estimate-intro { margin: 4px 0 16px; font-size: var(--text-sm); color: var(--text-3); max-width: 560px; }
-    .cost-group-label { margin: 0 0 8px; font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-4); }
+    .cost-group-label { margin: 0 0 8px; font-size: 0.71875rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-4); }
     .cost-factors { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); gap: 12px; margin-bottom: 16px; }
     .cost-factors label { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; margin: 0; font-size: var(--text-sm); font-weight: 500; color: var(--text-3); }
     .cost-factors input { min-height: 36px; padding: 7px 10px; font-size: var(--text-md); }
@@ -634,8 +661,12 @@
     .cost-breakdown { width: 100%; border-collapse: collapse; font-size: var(--text-sm); margin: 0 0 12px; font-variant-numeric: tabular-nums; }
     .cost-breakdown td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; color: var(--text-3); }
     .cost-breakdown td:first-child { padding-left: 0; color: var(--text-2); white-space: nowrap; }
+    .cost-breakdown td:nth-child(2) { overflow-wrap: anywhere; }
     .cost-breakdown td:last-child { padding-right: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text); font-weight: 550; }
-    .cost-total { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; font-size: var(--text-lg); font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+    .cost-total { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; font-size: var(--text-lg); font-weight: 650; color: var(--text); letter-spacing: -0.01em; }
+    /* No amount yet (a rate or the study size is missing): the line is a prompt, not a figure */
+    .cost-total.is-pending { font-size: var(--text-md); font-weight: 550; color: var(--warn); letter-spacing: 0; }
+    .cost-factors input.is-missing { border-color: var(--warn-solid); }
     .cost-note { margin-top: 6px; font-size: var(--text-sm); line-height: 1.55; color: var(--text-3); }
     .cost-note.caching { color: #05603a; background: var(--success-bg); border: 1px solid var(--success-border); border-radius: var(--r-sm); padding: 8px 10px; }
     .cost-reset { margin-top: 14px; }
@@ -648,6 +679,11 @@
     .run-outcome { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; font-size: var(--text-sm); line-height: 1.5; color: var(--text-3); }
     .run-outcome .icon { flex: none; margin-top: 1px; color: var(--text-4); }
     .action-primary { margin-left: auto; }
+    /* Once a run has finished, its Download Responses is the next step: Generate Responses steps down to a secondary button */
+    #secRun:has(#previewArea .preview-box.is-success) .action-primary { background: var(--surface); color: var(--text-2); border-color: var(--border-strong); box-shadow: var(--shadow-xs); }
+    @media (hover: hover) and (pointer: fine) {
+      #secRun:has(#previewArea .preview-box.is-success) .action-primary:hover:not(:disabled) { background: var(--surface-3); color: var(--text); border-color: var(--border-strong); }
+    }
 
     /* Status card system (preview, progress, complete, stopped, failed) */
     #previewArea:not(:empty) { margin-top: 16px; }
@@ -658,6 +694,8 @@
       font-size: var(--text-md); color: var(--text-2);
     }
     .preview-box > p { margin: 8px 0 0; }
+    .preview-title.is-spaced { margin-top: 18px; }
+    .preview-media { display: block; max-width: 100%; max-height: 300px; margin: 8px 0; }
     .preview-title { display: flex; align-items: center; gap: 10px; font-size: var(--text-base); font-weight: 650; color: var(--text); line-height: 1.4; }
     .preview-box > .preview-title::before, .generation-header .preview-title::before {
       content: ""; flex: none; width: 28px; height: 28px; border-radius: 8px;
@@ -668,19 +706,21 @@
     .preview-box.is-success { border-color: var(--success-border); --status-bg: var(--success-bg); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23067647' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E"); }
     .preview-box.is-warn { border-color: var(--warn-border); --status-bg: var(--warn-bg); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='%23b54708'%3E%3Crect x='7' y='7' width='10' height='10' rx='2'/%3E%3C/svg%3E"); }
     .preview-box.is-error { border-color: var(--danger-border); --status-bg: var(--danger-bg); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23b42318' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5v5.5M12 16.5h.01'/%3E%3C/svg%3E"); }
+    /* A completion card that reports failed responses must not read as a success */
+    .preview-box.is-success:has(> p.is-error) { border-color: var(--warn-border); --status-bg: var(--warn-bg); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='%23b54708'%3E%3Crect x='7' y='7' width='10' height='10' rx='2'/%3E%3C/svg%3E"); }
     /* One text size for every summary line inside a status card */
     .preview-box > p, .preview-box > .meta-note, .preview-box > .status-line, .preview-box .progress-text { font-size: var(--text-md); line-height: 1.55; }
     .preview-box button { margin-top: 14px; }
     .preview-box .preview-nav button, .preview-box .error-help button, .preview-box .generation-header button { margin-top: 0; }
     .status-line { font-weight: 600; }
     .status-line:empty { display: none; }
-    .status-warning-text { color: var(--danger); font-weight: 550; }
+    .status-warning-text { color: var(--warn); font-weight: 550; }
     .meta-note { font-size: var(--text-sm); color: var(--text-3); }
     .meta-note.is-warn { color: var(--warn); }
     .status-line.is-error, p.is-error { color: var(--danger); }
     .log-pre {
       margin: 12px 0 0; padding: 12px 14px; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-all;
-      background: #101828; color: #a6f4c5; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; border-radius: var(--r-md);
+      background: #101828; color: #a6f4c5; font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.55; border-radius: var(--r-md);
     }
     .log-pre.is-error { color: #fda29b; }
 
@@ -707,7 +747,7 @@
     .error-help-text {
       margin: 0; padding: 10px 12px; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word;
       background: var(--danger-bg); border: 1px solid var(--danger-border); border-radius: var(--r-sm);
-      color: #7a271a; font-family: var(--font-mono); font-size: 12px; line-height: 1.55;
+      color: #7a271a; font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.55;
     }
     .error-help button { min-height: 34px; padding: 6px 12px; font-size: var(--text-sm); }
     .error-help-hint { font-size: var(--text-xs); color: var(--text-3); line-height: 1.5; }
@@ -723,19 +763,28 @@
     .preview-output-wrap { margin-top: 16px; overflow: auto; max-height: 460px; }
     .preview-output-wrap > .preview-title { position: sticky; left: 0; padding: 0 40px 8px 0; font-size: var(--text-sm); font-weight: 600; color: var(--text-2); background: var(--surface); }
     .table-scroll { margin-top: 12px; overflow-x: auto; }
+    /* Both scrollers take keyboard focus (tabindex in the templates). The edge fade would mask the ring, so it is
+       dropped while the ring shows */
+    .preview-output-wrap:focus-visible, .table-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); -webkit-mask-image: none; mask-image: none; }
     .preview-output-table {
       width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); background: var(--surface);
-      font-variant-numeric: tabular-nums lining-nums; border-top: 1.5px solid var(--text); border-bottom: 1.5px solid var(--text);
+      font-variant-numeric: lining-nums; border-top: 1.5px solid var(--text); border-bottom: 1.5px solid var(--text);
     }
     .preview-output-table th, .preview-output-table td { padding: 8px 14px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
     .preview-output-table th:last-child, .preview-output-table td:last-child { padding-right: 0; }
     .preview-output-table tbody tr:last-child td { border-bottom: 0; }
     .preview-output-table th { position: sticky; top: 0; z-index: 1; background: var(--surface); color: var(--text-2); font-size: var(--text-xs); font-weight: 650; white-space: nowrap; border-bottom: 1px solid var(--text-4); }
-    .preview-output-table td { min-width: 110px; max-width: 340px; white-space: pre-wrap; color: var(--text-2); }
+    .preview-output-table td { white-space: pre-wrap; color: var(--text-2); }
+    /* The generation output table is wide and holds prose: size columns to their content (capped) and scroll the wrap,
+       instead of squeezing every column to the panel width */
+    .preview-output-wrap .preview-output-table { width: max-content; min-width: 100%; }
+    .preview-output-wrap .preview-output-table td { min-width: 110px; max-width: 340px; }
     .preview-output-wrap .preview-output-table th { top: 0; }
+    /* Analysis tables (bias, human vs. synthetic): fit the panel; headers may wrap; figures align */
+    .table-scroll .preview-output-table th { white-space: normal; }
+    .table-scroll .preview-output-table td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
     td.flag-cell { color: var(--danger); font-weight: 600; }
     td.flag-none { color: var(--text-4); }
-    .preview-stimuli { line-height: 1.5; background: var(--surface-2); padding: 12px; border-radius: var(--r-sm); }
     .preview-question { margin: 8px 0; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); }
     .scale-radio { display: inline-flex; align-items: center; gap: 6px; margin: 8px 16px 0 0; font-weight: 400; }
 
@@ -755,6 +804,11 @@
     .community-tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08), 0 0 0 1px rgba(16, 24, 40, 0.04); }
     @media (hover: hover) and (pointer: fine) { .community-tabs button:hover:not([aria-selected="true"]) { background: rgba(255, 255, 255, 0.6); color: var(--text); border: 0; } }
     .community-tabs button:focus-visible { outline-offset: -2px; }
+    /* Phones: the three tabs wrap instead of scrolling sideways, so every tab stays visible (no faded edge) */
+    @media (max-width: 600px) {
+      .community-tabs { display: flex; flex-wrap: wrap; width: 100%; overflow-x: visible; -webkit-mask-image: none; mask-image: none; }
+      .community-tabs button { flex: 1 1 auto; }
+    }
     .community-minimize { margin-left: auto; }
     .community-hint { margin: 10px 0 0; color: var(--text-3); font-size: var(--text-sm); }
     .community-intro { margin: 0 0 14px; color: var(--text-2); font-size: var(--text-md); max-width: 620px; }
@@ -774,13 +828,10 @@
     }
     .topic-card > button:active { transform: none; }
     @media (hover: hover) and (pointer: fine) { .topic-card > button:hover { background: var(--surface-2); border: 0; } }
-    .topic-title { font-weight: 600; color: var(--text); min-width: 0; }
-    .topic-meta { font-size: var(--text-xs); font-weight: 400; color: var(--text-3); white-space: nowrap; }
+    .topic-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 600; color: var(--text); }
+    .topic-meta { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; text-align: right; font-size: var(--text-xs); font-weight: 400; color: var(--text-3); }
     .topic-thread { border-top: 1px solid var(--border); padding: 10px 14px 12px; }
     .topic-thread .giscus { min-height: 120px; }
-    .topic-post { padding: 8px 0; border-bottom: 1px dashed var(--border); font-size: var(--text-md); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
-    .topic-post:last-of-type { border-bottom: none; }
-    .topic-post-meta { font-size: var(--text-xs); color: var(--text-3); margin-bottom: 2px; white-space: normal; }
     .topic-empty { color: var(--text-3); font-size: var(--text-sm); padding: 8px 2px; }
     .research-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 12px 14px; }
     .research-item a.research-title { font-weight: 600; color: var(--text); text-decoration: none; }
@@ -795,10 +846,9 @@
     @media (hover: hover) and (pointer: fine) { .comment-post-btn:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
     .comment-post-btn:disabled { background: var(--accent); }
     .comment-cancel-btn { background: var(--surface); }
-    .comment-list-scroll { max-height: 540px; overflow-y: auto; margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
     .comment-item { display: flex; gap: 10px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
     .comment-reply { margin-left: 48px; background: var(--surface-2); }
-    .comment-avatar, .comment-input-avatar-sm { flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-weight: 650; font-size: 14px; display: flex; align-items: center; justify-content: center; text-transform: uppercase; }
+    .comment-avatar, .comment-input-avatar-sm { flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-weight: 650; font-size: 0.875rem; display: flex; align-items: center; justify-content: center; text-transform: uppercase; }
     .comment-body { flex: 1; min-width: 0; }
     .comment-author { font-weight: 600; font-size: var(--text-md); color: var(--text); }
     .comment-meta { font-size: var(--text-xs); color: var(--text-3); margin-bottom: 4px; }
@@ -835,7 +885,7 @@
     @media (hover: hover) and (pointer: fine) { .close:hover:not(:disabled) { background: var(--surface-3); color: var(--text); border: 0; } }
     #citationContent { padding: 18px 22px 22px; }
     .citation-row { display: grid; gap: 8px; margin: 0; line-height: 1.6; }
-    .citation-style { font-size: 11.5px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-4); }
+    .citation-style { font-size: 0.71875rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-4); }
     .citation-row > div:last-child { padding: 14px 16px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); color: var(--text); font-size: var(--text-base); overflow-wrap: anywhere; user-select: all; }
 
     /* Footer */
@@ -851,7 +901,7 @@
     }
     #sedgHelpBubble::after { content: ""; position: absolute; right: 24px; bottom: -6px; width: 10px; height: 10px; background: var(--surface); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); transform: rotate(45deg); }
     /* The greeting swaps text every few seconds: dim it briefly rather than blanking it, so the bubble is never empty */
-    #sedgHelpBubbleText { display: inline-block; min-width: 4.5em; text-align: center; transition: opacity 200ms var(--ease-out); }
+    #sedgHelpBubbleText { display: inline-block; min-width: 8.5em; text-align: center; transition: opacity 200ms var(--ease-out); }
     #sedgHelpBubbleText.fading { opacity: 0.3; transition-duration: 140ms; }
     #sedgHelpButton {
       width: 60px; height: 60px; min-height: 60px; padding: 0; border-radius: 50%;
@@ -879,14 +929,15 @@
       transition: opacity var(--dur-panel) var(--ease-out), transform 260ms var(--ease-out);
     }
     @starting-style { #sedgHelpPanel { opacity: 0; transform: translateY(10px) scale(0.97); } }
-    #sedgHelpPanel header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface); color: var(--text); }
+    #sedgHelpPanel header { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface); color: var(--text); }
     .sedg-help-title { display: flex; align-items: center; gap: 10px; font-size: var(--text-base); }
     .sedg-help-title strong { font-weight: 650; }
     .sedg-help-avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft-2); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; flex: none; }
     #sedgHelpPanel header > span:last-child { display: flex; align-items: center; gap: 2px; }
     #sedgHelpPanel header button { width: 34px; height: 34px; min-height: 34px; padding: 0; background: transparent; border: 0; box-shadow: none; color: var(--text-3); border-radius: var(--r-sm); }
     @media (hover: hover) and (pointer: fine) { #sedgHelpPanel header button:hover { background: var(--surface-3); color: var(--text); } }
-    #sedgHelpAccount { padding: 10px 14px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: var(--text-xs); color: var(--text-3); }
+    /* The account block shrinks and scrolls on its own on short screens, so it never pushes the header out of the panel */
+    #sedgHelpAccount { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 14px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: var(--text-xs); color: var(--text-3); }
     #sedgHelpAccount button { min-height: 30px; padding: 4px 10px; font-size: var(--text-xs); }
     #sedgHelpPanel #sedgHelpAccount > button { margin-top: 8px; }
     #sedgHelpAccount button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -895,20 +946,20 @@
     #sedgHelpAccount .sedg-help-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
     #sedgHelpAccount .sedg-help-hint { margin-top: 4px; line-height: 1.45; }
     #sedgHelpAccount .sedg-help-connected { color: var(--success); font-size: var(--text-sm); }
-    #sedgHelpMessages { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    #sedgHelpMessages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
     .sedg-help-msg { max-width: 86%; padding: 9px 12px; border-radius: 14px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
     .sedg-help-msg.user { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
     .sedg-help-msg.assistant { align-self: flex-start; background: var(--surface-3); color: var(--text); border-bottom-left-radius: 4px; }
     .sedg-help-msg.system { align-self: center; background: transparent; color: var(--text-3); font-size: var(--text-xs); text-align: center; }
-    .sedg-help-msg code { background: rgba(16, 24, 40, 0.08); padding: 0 4px; border-radius: 4px; font-size: 12px; }
+    .sedg-help-msg code { background: rgba(16, 24, 40, 0.08); padding: 0 4px; border-radius: 4px; font-size: 0.75rem; }
     .sedg-help-msg.user code { background: rgba(255, 255, 255, 0.18); }
-    #sedgHelpForm { display: flex; gap: 8px; align-items: flex-end; padding: 10px 12px; border-top: 1px solid var(--border); }
+    #sedgHelpForm { flex-shrink: 0; display: flex; gap: 8px; align-items: flex-end; padding: 10px 12px; border-top: 1px solid var(--border); }
     #sedgHelpInput { flex: 1; min-height: 42px; max-height: 120px; height: 42px; margin: 0; resize: none; padding: 10px 12px; font-size: var(--text-md); line-height: 1.4; }
     #sedgHelpForm button { height: 42px; min-height: 42px; padding: 0 16px; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
     @media (hover: hover) and (pointer: fine) { #sedgHelpForm button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
-    #sedgHelpFooter { padding: 0 14px 10px; font-size: 11.5px; line-height: 1.45; color: var(--text-3); }
+    #sedgHelpFooter { flex-shrink: 0; padding: 0 14px 10px; font-size: 0.71875rem; line-height: 1.45; color: var(--text-3); }
     @media (min-width: 1100px) { body.sedg-help-open { padding-right: 396px; } }
-    @media (pointer: coarse) { #sedgHelpInput { font-size: 16px; } }
+    @media (pointer: coarse) { #sedgHelpInput { font-size: max(16px, 1rem); } }
     #sedgHelpInput::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     /* Up to 1100px the content column leaves no free gutter, so the launcher docks into the app header
        (the header reserves the slot) instead of floating over the form; the greeting bubble is left out there. */
@@ -920,13 +971,21 @@
       #sedgHelpPanel { transform-origin: top right; }
     }
     @media (max-width: 600px) { #sedgHelpLauncher { top: 6px; } }
+    /* Phones in landscape: the panel takes the full height, and the account block gives way to the conversation */
+    @media (max-height: 520px) {
+      #sedgHelpPanel {
+        top: calc(12px + env(safe-area-inset-top)); bottom: calc(12px + env(safe-area-inset-bottom));
+        height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      }
+      #sedgHelpAccount { max-height: 30%; }
+    }
 
     /* ---------- Responsive ---------- */
     @media (max-width: 900px) {
       .container { padding: 24px 16px 64px; }
     }
     @media (max-width: 720px) {
-      .page-head h1 { font-size: 25px; }
+      .page-head h1 { font-size: 1.5625rem; }
       .panel-head { padding: 16px 16px 14px; gap: 12px; }
       .panel-sub::before { left: 30px; }
       .panel-body { padding: 16px 16px 20px; }
@@ -940,6 +999,7 @@
       .action-primary { margin-left: 0; width: 100%; }
       .action-secondary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .action-secondary button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+      .action-primary:active:not(:disabled), .action-secondary button:last-child:nth-child(odd):active:not(:disabled) { transform: scale(0.985); }
       .panel-head.has-actions { flex-wrap: wrap; }
       .panel-head.has-actions .panel-head-text { flex: 1 1 calc(100% - 44px); }
       .panel-head.has-actions .panel-head-actions { margin-left: 42px; }
@@ -953,11 +1013,72 @@
       .question-actions { flex: 1 0 100%; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
       .question-actions button { background: var(--surface-2); border-color: var(--border); white-space: normal; }
       .preview-nav { flex-wrap: wrap; }
+      .topic-card > button { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; }
+      .topic-meta { text-align: left; }
+    }
+    @media (max-width: 600px) {
+      /* Scale labels: one row per code with a full-width field, so labels like 'Strongly disagree' read in full */
+      .scale-horizontal { flex-direction: column; overflow-x: visible; }
+      .scale-col { flex-direction: row; align-items: center; gap: 10px; flex: none; min-width: 0; }
+      .scale-col .scale-code { flex: none; margin-bottom: 0; }
+      .scale-col input.scale-label-input { flex: 1; min-width: 0; text-align: left; }
+      .scale-col.scale-gap { justify-content: center; padding-top: 0; min-height: 20px; }
+      /* Diagnostics: the short columns shrink to their content and Stat wraps, so the Flag column stays on screen */
+      #biasDiagnosticsBox .preview-output-table td, #biasDiagnosticsBox .preview-output-table th { min-width: 0; padding-right: 10px; }
+      #biasDiagnosticsBox .preview-output-table td:last-child, #biasDiagnosticsBox .preview-output-table th:last-child { padding-right: 0; }
+      #biasDiagnosticsBox .preview-output-table td:nth-child(4) { overflow-wrap: anywhere; }
+    }
+    @media (max-width: 380px) {
+      .cost-breakdown td:first-child { white-space: normal; }
+      /* Narrowest phones: each result takes two lines (Question, n, Flag / Type, Stat), so nothing is squeezed and the
+         Flag stays on screen */
+      #biasDiagnosticsBox .preview-output-table, #biasDiagnosticsBox .preview-output-table thead, #biasDiagnosticsBox .preview-output-table tbody { display: block; }
+      #biasDiagnosticsBox .preview-output-table tr { display: grid; grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1.6fr); column-gap: 8px; border-bottom: 1px solid var(--border); }
+      #biasDiagnosticsBox .preview-output-table thead tr { border-bottom-color: var(--text-4); }
+      #biasDiagnosticsBox .preview-output-table tbody tr:last-child { border-bottom: 0; }
+      #biasDiagnosticsBox .preview-output-table td, #biasDiagnosticsBox .preview-output-table th { padding-right: 0; border-bottom: 0; overflow-wrap: break-word; }
+      #biasDiagnosticsBox .preview-output-table :is(td, th):nth-child(1) { grid-area: 1 / 1; }
+      #biasDiagnosticsBox .preview-output-table :is(td, th):nth-child(2) { grid-area: 2 / 1; padding-top: 0; }
+      #biasDiagnosticsBox .preview-output-table :is(td, th):nth-child(3) { grid-area: 1 / 2; }
+      #biasDiagnosticsBox .preview-output-table :is(td, th):nth-child(4) { grid-area: 2 / 2 / 3 / 4; padding-top: 0; }
+      #biasDiagnosticsBox .preview-output-table :is(td, th):nth-child(5) { grid-area: 1 / 3; }
     }
     @media (max-width: 420px) { .question-actions button svg { display: none; } }
     /* Phones and touch screens: every text field is at least 16px, so iOS does not zoom in on focus */
     @media (pointer: coarse), (max-width: 720px) {
-      input[type="text"], input[type="number"], input[type="password"], input[type="email"], input[type="url"], input[type="search"], input:not([type]), select, textarea { font-size: 16px !important; }
+      input[type="text"], input[type="number"], input[type="password"], input[type="email"], input[type="url"], input[type="search"], input:not([type]), select, textarea { font-size: max(16px, 1rem) !important; }
+    }
+
+    /* Touch screens: icon buttons, small buttons, step links and tabs get a 44px target, with room between neighbours */
+    @media (pointer: coarse) {
+      #sedgHelpPanel header button, .callout-dismiss, .close { width: 44px; height: 44px; min-height: 44px; }
+      .callout-dismiss { margin: -10px -8px -10px 0; }
+      #sedgHelpPanel header > span:last-child { gap: 8px; }
+      .btn-sm, .sedg-nav-links a, .community-tabs button, .sedg-nav-menu-btn { min-height: 44px; }
+      .cost-factors input, input.scale-label-input { min-height: 44px; }   /* match the other text fields */
+      .sedg-nav-links, .community-tabs { gap: 8px; }
+    }
+    @media (pointer: coarse) and (max-width: 600px) { :root { --header-h: 112px; } }   /* the phone step row grows with the 44px links */
+
+    /* Forced colours (Windows High Contrast): switches, the selected tab, the current step and the progress fill
+       carry their state in background colours, which the system replaces; give them system-colour borders and fills */
+    /* Short viewports (400% zoom, phones in landscape): a pinned header would take a large share of the screen, so it
+       scrolls away with the page; the docked help button scrolls with it, and the jump offset drops to 0 (sedg-ui script) */
+    @media (max-height: 480px) {
+      :root { --header-h: 0px; }
+      .sedg-nav { position: static; }
+    }
+    @media (max-height: 480px) and (max-width: 1100px) { #sedgHelpLauncher { position: absolute; } }
+
+    @media (forced-colors: active) {
+      input.switch { forced-color-adjust: none; background: Canvas; border: 1px solid CanvasText; }
+      input.switch::before { background: CanvasText; box-shadow: none; top: 1px; left: 1px; }
+      input.switch:checked { background: Highlight; border-color: Highlight; }
+      input.switch:checked::before { background: HighlightText; }
+      input.switch:focus-visible { outline-color: Highlight; }
+      .community-tabs button[aria-selected="true"], .sedg-nav-links a[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+      .progress-container { border: 1px solid CanvasText; }
+      .progress-bar { forced-color-adjust: none; background: Highlight; }
     }
 
     /* ---------- Reduced motion: keep fades, drop movement ---------- */
@@ -965,7 +1086,9 @@
       html { scroll-behavior: auto; }
       .sedg-horse-head, .sedg-horse-eyes, .sedg-horse-ear-left, .progress-bar::after { animation: none; }
       :where(button), .option-card, .download-card, #sedgHelpButton { transition: none; }
-      :where(button:active:not(:disabled)), .option-card:active, .download-card:active, #sedgHelpButton:active { transform: none; }
+      :where(button:active:not(:disabled)), .option-card:active:not(:has(.tooltip:active, .tooltip.is-open)), .download-card:active, #sedgHelpButton:active,
+      .add-question-wrap button:active:not(:disabled), .action-primary:active:not(:disabled), .action-secondary button:last-child:nth-child(odd):active:not(:disabled) { transform: none; }
+      .tooltip.is-loading { animation: none; --sedg-fill: 65%; }
       @media (hover: hover) and (pointer: fine) { #sedgHelpButton:hover { transform: none; } }
       .tooltip .tooltip-text, .tooltip.is-open .tooltip-text { transform: none; }
       .sedg-nav-menu, .panel-sub, .modal-content, #sedgHelpPanel { transition-property: opacity; }
@@ -1353,7 +1476,7 @@
           <p class="panel-desc">Name the study, set conditions and sample sizes, and choose who the respondents are.</p>
         </div>
         <div class="panel-head-actions">
-          <button type="button" id="loadStudyConfigBtn" class="btn-sm" onclick="document.getElementById('studyInfoUploadInput').click()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15.5V4M7 9l5-5 5 5M5 20h14"/></svg>Load Study Config</button>
+          <button type="button" id="loadStudyConfigBtn" class="btn-sm" onclick="document.getElementById('studyInfoUploadInput').click()">Load Study Config</button>
           <span class="tooltip" id="loadStudyConfigHelp">?
             <span class="tooltip-text">
               Upload a <strong>Download Study Info</strong> (.docx) file to restore all study fields automatically, including uploaded images (audio and video files need to be uploaded again). Condition codes will reset to defaults.
@@ -1391,12 +1514,12 @@
                 </span>
               </span>
             </label>
-            <input type="checkbox" id="pilotRunToggle" class="switch" onchange="updateTotalSamples(); updateInputEstimate();">
+            <input type="checkbox" id="pilotRunToggle" class="switch" role="switch" onchange="updateTotalSamples(); updateInputEstimate();">
           </div>
 
           <div class="field">
             <label for="totalSamples">Total Samples:</label>
-            <input type="text" id="totalSamples" value="0" readonly aria-live="polite">
+            <input type="text" id="totalSamples" value="0" readonly>
           </div>
 
           <div class="field">
@@ -1464,7 +1587,7 @@
                 </span>
               </span>
             </label>
-            <input type="checkbox" id="personaCacheOptIn" name="personaCacheOptIn" class="switch" checked onchange="syncInstructionPersonaOrder(); updateInputEstimate();">
+            <input type="checkbox" id="personaCacheOptIn" name="personaCacheOptIn" class="switch" role="switch" checked onchange="syncInstructionPersonaOrder(); updateInputEstimate();">
           </div>
 
           <div class="field">
@@ -1672,7 +1795,7 @@ Important rules:
           <button type="button" role="tab" id="tabConversation" aria-controls="panelConversation" aria-selected="false" aria-expanded="false" tabindex="-1" onclick="showCommunityTab('conversation')">Join the conversation</button>
           <button type="button" role="tab" id="tabResearch" aria-controls="panelResearch" aria-selected="false" aria-expanded="false" tabindex="-1" onclick="showCommunityTab('research')">Research using SEDG</button>
         </div>
-          <button type="button" class="community-minimize btn-sm btn-ghost" id="communityMinimize" onclick="minimizeCommunity()" title="Minimise this section" aria-label="Minimise this section" hidden><span aria-hidden="true">−</span> Minimise</button>
+          <button type="button" class="community-minimize btn-sm btn-ghost" id="communityMinimize" onclick="minimizeCommunity()" title="Minimise this section" aria-label="Minimise this section" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>Minimise</button>
         </div>
         <p class="community-hint" id="communityHint">Click a tab to report an issue, join the conversation, or see research that uses SEDG.</p>
 
@@ -3319,7 +3442,7 @@ Important rules:
           if (maxConditionWords > limits.inputWords) {
             message += `<span class="est-status est-warn">⚠ Estimated prompt length may exceed the selected model's input limit.</span>`;
           } else {
-            message += `<span class="est-status est-ok">Estimated prompt length is within the selected model's input limit.</span>`;
+            message += `<span class="est-status est-ok">✓ Estimated prompt length is within the selected model's input limit.</span>`;
           }
         } else {
           message += `<span class="est-status est-muted">Input limit not known for ${escapeHTML(selectedModelName)}.</span>`;
@@ -3499,7 +3622,7 @@ Important rules:
             </div>
           </div>
           <div class="panel-body">
-          <div class="note" style="margin-top:0">
+          <div class="note note-measure is-flush">
             <b>Instructions:</b> Enter only the study stimuli here. Use placeholders such as
             <b>{Q1}</b>, <b>{Q2}</b>, etc., wherever you want survey questions to appear. Similarly, use
             <b>{Image1}</b>, <b>{Image2}</b>, etc., wherever you want images to appear, and
@@ -3509,7 +3632,7 @@ Important rules:
             respondent's request, so keep them short: about 15 MB in total at most. Please note maximum input length depends on the selected LLM.
           </div>
 
-          <div class="field" style="margin:18px 0 6px;max-width:420px">
+          <div class="field stimuli-assign-field">
             <label for="stimuliAssignment">Choose Stimuli Assignment:
               <span class="tooltip">?
                 <span class="tooltip-text">
@@ -3529,7 +3652,7 @@ Important rules:
         html += `
           <div class="condition-card" id="conditionCard${i}">
             <div class="question-header">
-              <label for="condition${i}Name"><span class="item-index" aria-hidden="true">${i}</span>Condition ${i}</label>
+              <label><span class="item-index" aria-hidden="true">${i}</span>Condition ${i}</label>
               <div class="question-actions">
                 <button type="button" class="duplicate-question-btn" onclick="duplicateStimulus(${i})"
                   ${count >= MAX_CONDITIONS ? `disabled title="Up to ${MAX_CONDITIONS} conditions"` : ""}><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></svg>Duplicate Stimuli</button>
@@ -3788,12 +3911,13 @@ Important rules:
       const scaleEnd = scaleStart + scaleCount - 1;
 
       if (scaleType === "continuous") {
-        let html = '<div class="scale-horizontal">';
+        let html = `<div class="scale-horizontal" role="group" aria-label="Scale labels for Question ${questionNumber}">`;
         html += `
           <div class="scale-col">
             <div class="scale-code">${scaleStart}</div>
             <input type="text" required class="scale-label-input"
               id="question${questionNumber}Scale1"
+              aria-label="Question ${questionNumber}, label for code ${scaleStart}"
               oninput="updateInputEstimate()"
               placeholder="Required">
           </div>
@@ -3802,6 +3926,7 @@ Important rules:
             <div class="scale-code">${scaleEnd}</div>
             <input type="text" required class="scale-label-input"
               id="question${questionNumber}Scale${scaleCount}"
+              aria-label="Question ${questionNumber}, label for code ${scaleEnd}"
               oninput="updateInputEstimate()"
               placeholder="Required">
           </div>
@@ -3810,7 +3935,7 @@ Important rules:
         html += '<div class="scale-hint">Labels for both endpoints are required.</div>';
         container.innerHTML = html;
       } else {
-        let html = '<div class="scale-horizontal">';
+        let html = `<div class="scale-horizontal" role="group" aria-label="Scale labels for Question ${questionNumber}">`;
         for (let s = 1; s <= scaleCount; s++) {
           const code = scaleStart + (s - 1);
           const isEndpoint = (s === 1 || s === scaleCount);
@@ -3821,6 +3946,7 @@ Important rules:
                 class="scale-label-input"
                 ${isEndpoint ? 'required' : ''}
                 id="question${questionNumber}Scale${s}"
+                aria-label="Question ${questionNumber}, label for code ${code}"
                 oninput="updateInputEstimate()"
                 placeholder="${isEndpoint ? 'Required' : 'Optional'}">
             </div>
@@ -4566,7 +4692,7 @@ Important rules:
       const rows = buildPreviewOutputRows(preview, respondentOffset);
 
       return `
-        <div class="preview-output-wrap">
+        <div class="preview-output-wrap" tabindex="0" role="region" aria-label="Preview output">
           <div class="preview-title">Input file for LLM response generation (Total Samples: ${getPreviewTotalSamples()})</div>
           <table class="preview-output-table">
             <thead>
@@ -5348,10 +5474,10 @@ Important rules:
         for (const [key, item] of Object.entries(mediaData)) {
           const label = `${MEDIA_KINDS[item.kind].label} ${item.n}`;
           const element = item.kind === "audio"
-            ? `<audio controls src="${item.dataUrl}" style="display:block;max-width:100%;margin:8px 0;" aria-label="${label}"></audio>`
+            ? `<audio controls src="${item.dataUrl}" class="preview-media" aria-label="${label}"></audio>`
             : item.kind === "video"
-              ? `<video controls src="${item.dataUrl}" style="max-width:100%;max-height:300px;display:block;margin:8px 0;" aria-label="${label}"></video>`
-              : `<img src="${item.dataUrl}" style="max-width:100%;max-height:300px;display:block;margin:8px 0;" alt="${label}">`;
+              ? `<video controls src="${item.dataUrl}" class="preview-media" aria-label="${label}"></video>`
+              : `<img src="${item.dataUrl}" class="preview-media" alt="${label}">`;
           htmlStimuli = htmlStimuli.split(escapeHTML(`{${key}}`)).join(element);
         }
 
@@ -5699,7 +5825,10 @@ Important rules:
 
         previewArea.innerHTML = `
           <div class="preview-box is-progress">
-            <div class="preview-title">Response Generation In Progress</div>
+            <div class="generation-header">
+              <div class="preview-title">Response Generation In Progress</div>
+              <button type="button" id="stopGenerationBtn" class="stop-generation-btn btn-sm" onclick="stopGeneration()"><svg class="icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/></svg>Stop Generation</button>
+            </div>
             <p class="status-warning-text">
               ⚠ Do not close this tab — it will stop generation early.
               If you do close it, all responses generated so far will be automatically saved to your <strong>Downloads</strong> folder.
@@ -5710,8 +5839,6 @@ Important rules:
             <div id="generationProgressText" class="progress-text">
               Starting generation...
             </div>
-            <button type="button" id="stopGenerationBtn" class="stop-generation-btn"
-              onclick="stopGeneration()">Stop Generation</button>
           </div>
         `;
 
@@ -6793,14 +6920,14 @@ Important rules:
 
       box.innerHTML = `
         <div class="preview-title">Bias &amp; Diversity Diagnostics</div>
-        <div class="table-scroll"><table class="preview-output-table">
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Bias and diversity diagnostics table"><table class="preview-output-table">
           <thead><tr><th>Question</th><th>Type</th><th>n</th><th>Stat</th><th>Flag</th></tr></thead>
           <tbody>
             ${diagnostics.map((d) => `
               <tr>
                 <td>${escapeHTML(d.question)}</td>
                 <td>${escapeHTML(d.type)}</td>
-                <td>${d.n}</td>
+                <td class="num">${d.n}</td>
                 <td>${escapeHTML(d.detail)}</td>
                 <td class="${d.flag ? "flag-cell" : "flag-none"}">${escapeHTML(d.flag || "—")}</td>
               </tr>
@@ -6854,8 +6981,8 @@ Important rules:
         }
 
         box.innerHTML = `
-          <div class="preview-title" style="margin-top:18px;">Human vs. Synthetic Comparison</div>
-          <div class="table-scroll"><table class="preview-output-table">
+          <div class="preview-title is-spaced">Human vs. Synthetic Comparison</div>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Human vs. synthetic comparison table"><table class="preview-output-table">
             <thead>
               <tr><th>Question</th><th>Human mean</th><th>Human SD</th><th>Human n</th>
                   <th>Synthetic mean</th><th>Synthetic SD</th><th>Synthetic n</th><th>Mean diff (synth − human)</th></tr>
@@ -6864,9 +6991,9 @@ Important rules:
               ${rowsOut.map((r) => `
                 <tr>
                   <td>${escapeHTML(r.question)}</td>
-                  <td>${r.hMean.toFixed(2)}</td><td>${r.hSd.toFixed(2)}</td><td>${r.hN}</td>
-                  <td>${r.sMean.toFixed(2)}</td><td>${r.sSd.toFixed(2)}</td><td>${r.sN}</td>
-                  <td>${r.diff.toFixed(2)}</td>
+                  <td class="num">${r.hMean.toFixed(2)}</td><td class="num">${r.hSd.toFixed(2)}</td><td class="num">${r.hN}</td>
+                  <td class="num">${r.sMean.toFixed(2)}</td><td class="num">${r.sSd.toFixed(2)}</td><td class="num">${r.sN}</td>
+                  <td class="num">${r.diff.toFixed(2)}</td>
                 </tr>
               `).join("")}
             </tbody>
@@ -7030,7 +7157,7 @@ Important rules:
           <div class="error-help-label">${escapeHTML(label)}</div>
           <pre class="error-help-text">${escapeHTML(_errorHelpMessages[id])}</pre>
           <button type="button" class="secondary" onclick="copyErrorHelp('${id}', this)">Copy</button>
-          <button type="button" onclick="askHelperAboutError('${id}')">Ask SEDG Helper</button>
+          <button type="button" class="secondary" onclick="askHelperAboutError('${id}')">Ask SEDG Helper</button>
           <button type="button" class="secondary" onclick="reportErrorAsIssue('${id}')">Raise an issue</button>
           <div class="error-help-hint">"Ask SEDG Helper" pastes this error into the chat; "Raise an issue" pastes it into the issue form.
             API keys are hidden automatically, but please check it doesn't contain anything private before posting.</div>
@@ -7541,7 +7668,7 @@ Important rules:
       }
 
       previewArea.innerHTML = `
-        <div class="preview-box is-success">
+        <div class="preview-box ${failedRows.length === 0 ? "is-success" : failedRows.length >= totalSamples ? "is-error" : "is-warn"}">
           <div class="preview-title">Generation Complete</div>
           <p><strong>Total responses generated:</strong> ${totalSamples}</p>
           ${reasoningNote}
@@ -8475,6 +8602,41 @@ When the diagnostics below show an error, explain the likely cause first, then t
       parent.insertBefore(span, tip);
       span.appendChild(tip);
     }
+    // The "?" sits inside its field's label, so the label's name would pick up "More information" and every "?"
+    // would share that one name. Name each "?" after its field, and give the field its label text without the "?".
+    var uid = function (p) { return p + Math.random().toString(36).slice(2, 9); };
+    function visibleText(node) {
+      var c = node.cloneNode(true);
+      c.querySelectorAll(".tooltip, .option-desc, input, select, textarea, button").forEach(function (n) { n.remove(); });
+      return c.textContent.replace(/\s+/g, " ").trim();
+    }
+    function addDescribedBy(el, id) {
+      var ids = (el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+      if (ids.indexOf(id) < 0) ids.push(id);
+      el.setAttribute("aria-describedby", ids.join(" "));
+    }
+    function nameFromContext(tip) {
+      if (tip.getAttribute("aria-label") !== "More information") return;
+      var label = tip.closest("label");
+      var title = tip.closest(".option-title");
+      var source = title || label || (tip.parentNode && tip.parentNode.classList && tip.parentNode.classList.contains("tt-glue") ? tip.parentNode.parentNode : tip.parentNode);
+      if (!source || source.nodeType !== 1) return;
+      var text = visibleText(source);
+      // A "?" next to a button (Load Study Config) is about that button
+      var prevBtn = tip.previousElementSibling;
+      if (!text && prevBtn && prevBtn.tagName === "BUTTON") text = prevBtn.textContent.replace(/\s+/g, " ").trim();
+      if (!text || text.length > 80) return;
+      // The topic is the text before a colon: "Pilot run:", "Estimated cost: < $0.01" (that figure changes later)
+      tip.setAttribute("aria-label", "More information about " + text.split(":")[0].trim());
+      var control = label && label.control;
+      if (!control || control.hasAttribute("aria-label") || control.hasAttribute("aria-labelledby")) return;
+      control.setAttribute("aria-label", text);
+      var desc = title && label.querySelector(".option-desc");
+      if (desc) {
+        if (!desc.id) desc.id = uid("sedg-desc-");
+        addDescribedBy(control, desc.id);
+      }
+    }
     function prepare(tip) {
       if (tip.dataset.uiReady) return;
       tip.dataset.uiReady = "1";
@@ -8482,6 +8644,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
       tip.setAttribute("role", "button");
       tip.setAttribute("aria-expanded", "false");
       if (!tip.hasAttribute("aria-label")) tip.setAttribute("aria-label", "More information");
+      nameFromContext(tip);
       var text = tip.querySelector(".tooltip-text");
       if (text) {
         if (!text.id) text.id = "sedg-tip-" + Math.random().toString(36).slice(2, 9);
@@ -8496,14 +8659,19 @@ When the diagnostics below show an error, explain the likely cause first, then t
       root.querySelectorAll(".tooltip").forEach(prepare);
     }
 
-    function place(tip) {
+    // keepSide (while following a scroll): stay on the side chosen at open while the bubble still fits there
+    function place(tip, keepSide) {
       var text = tip.querySelector(".tooltip-text");
       if (!text) return;
       var r = tip.getBoundingClientRect();
       var w = text.offsetWidth, h = text.offsetHeight, gap = 8, margin = 12;
       var vw = document.documentElement.clientWidth, vh = window.innerHeight;
       var left = Math.min(Math.max(margin, r.left - 10), Math.max(margin, vw - w - margin));
-      var below = r.bottom + gap + h <= vh - margin || r.top - gap - h < margin;
+      var fitsAbove = r.top - gap - h >= margin, fitsBelow = r.bottom + gap + h <= vh - margin;
+      var below = fitsBelow || !fitsAbove;
+      if (keepSide && tip.dataset.side === "above" && fitsAbove) below = false;
+      else if (keepSide && tip.dataset.side === "below" && fitsBelow) below = true;
+      tip.dataset.side = below ? "below" : "above";
       var top = below ? r.bottom + gap : r.top - gap - h;
       var originX = Math.min(Math.max(0, r.left + r.width / 2 - left), w);
       text.style.setProperty("--tt-x", Math.round(left) + "px");
@@ -8530,6 +8698,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
       tip.classList.remove("is-open");
       tip.setAttribute("aria-expanded", "false");
       delete tip.dataset.pinned;
+      delete tip.dataset.side;
       if (openTip === tip) { openTip = null; lastClosedAt = now(); }
     }
 
@@ -8563,7 +8732,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
       if (e.relatedTarget && tip.contains(e.relatedTarget)) return;   // focus moved to a link inside the bubble
       close(tip);
     });
-    // Tap or click toggles. The "?" often sits inside a <label>: preventDefault stops that click from also
+    // Tap or click toggles (the 250ms guard only stops a mouse double-click from reopening). The "?" often sits inside a <label>: preventDefault stops that click from also
     // ticking the label's radio or checkbox. A link inside the bubble keeps working.
     document.addEventListener("click", function (e) {
       var tip = e.target.closest && e.target.closest(".tooltip");
@@ -8574,7 +8743,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
         }
         e.preventDefault();
         prepare(tip);
-        if (openTip === tip && (tip.dataset.pinned || lastPointer !== "mouse") && now() - openedAt > 250) close(tip);
+        if (openTip === tip && (tip.dataset.pinned || lastPointer !== "mouse") && (lastPointer !== "mouse" || now() - openedAt > 250)) close(tip);
         else { open(tip, lastPointer !== "mouse"); tip.dataset.pinned = "1"; }
         return;
       }
@@ -8598,7 +8767,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
       // Off screen: a focused trigger is on its way into view (focus scrolling), so keep it; otherwise close
       var off = r.bottom < 0 || r.top > window.innerHeight;
       if (off && openTip !== document.activeElement && now() - openedAt > 600) { close(openTip); return; }
-      place(openTip);
+      place(openTip, true);
     }
     function queueFollow() { if (openTip && !placeQueued) { placeQueued = true; requestAnimationFrame(follow); } }
     window.addEventListener("scroll", queueFollow, { passive: true, capture: true });
@@ -8663,10 +8832,11 @@ When the diagnostics below show an error, explain the likely cause first, then t
         });
       });
       if (window.scrollY < 40) active = -1;
-      // At the very bottom of the page the last visible section is the current one
+      // At the very bottom of the page Community is current only once it fills the view (a short Community panel
+      // can never reach the line); otherwise the step the loop found stays current
       if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
         var community = document.getElementById("commentsSection");
-        if (community && community.getBoundingClientRect().top < window.innerHeight) active = groups.length - 1;
+        if (community && community.getBoundingClientRect().top <= Math.max(line, window.innerHeight * 0.4)) active = groups.length - 1;
       }
       if (active === current) return;
       current = active;
@@ -8719,6 +8889,186 @@ When the diagnostics below show an error, explain the likely cause first, then t
       });
     }
 
+    // ── Escape closes only the top layer: a tooltip, then the Community menu, then the citation modal. Runs in the
+    //    capture phase so the help chat underneath (and the other layers' own Escape handlers) stay as they are. ──
+    window.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      var cMenu = document.getElementById("communityMenu"), cModal = document.getElementById("citationModal");
+      if (openTip) close(openTip);
+      else if (cMenu && !cMenu.hidden && typeof toggleCommunityMenu === "function") {
+        toggleCommunityMenu(false);
+        if (communityBtn) communityBtn.focus();
+      } else if (cModal && cModal.style.display === "block" && typeof closeCitations === "function") closeCitations();
+      else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+
+    // ── Help chat: when it closes, focus returns to what opened it (or the launcher), not to <body> ──
+    var helpPanel = document.getElementById("sedgHelpPanel");
+    if (helpPanel) {
+      // openSedgHelp moves focus into the panel synchronously, so remember the last control focused outside it
+      var lastOutside = null, helpOpener = null, helpWasOpen = !helpPanel.hidden;
+      document.addEventListener("focusin", function (e) {
+        if (e.target && e.target !== document.body && !helpPanel.contains(e.target)) lastOutside = e.target;
+      });
+      document.addEventListener("focusout", function (e) { if (!e.relatedTarget && e.target === lastOutside) lastOutside = null; });
+      new MutationObserver(function () {
+        var isOpen = !helpPanel.hidden;
+        if (isOpen === helpWasOpen) return;
+        helpWasOpen = isOpen;
+        if (isOpen) { helpOpener = lastOutside; return; }
+        var active = document.activeElement;
+        if (active && active !== document.body && !helpPanel.contains(active)) return;
+        var target = helpOpener;
+        if (!target || !document.contains(target) || !target.getClientRects().length) target = document.getElementById("sedgHelpButton");
+        if (target && target.focus) target.focus({ preventScroll: true });
+        helpOpener = null;
+      }).observe(helpPanel, { attributes: true, attributeFilter: ["hidden"] });
+    }
+
+    // ── The header's height follows the user's text size and wraps on narrow phones; keep --header-h (the in-page
+    //    jump offset) equal to it, so a jump never lands under the header. The CSS values are the fallback. ──
+    var headerBar = document.querySelector(".sedg-nav");
+    if (headerBar && "ResizeObserver" in window) {
+      var syncHeaderH = function () {
+        var hgt = Math.ceil(headerBar.getBoundingClientRect().height);
+        if (!hgt) return;
+        if (getComputedStyle(headerBar).position !== "sticky") hgt = 0;   /* short viewports: the header scrolls away */
+        document.documentElement.style.setProperty("--header-h", hgt + "px");
+      };
+      new ResizeObserver(syncHeaderH).observe(headerBar);
+      var shortMq = window.matchMedia && window.matchMedia("(max-height: 480px)");
+      if (shortMq && shortMq.addEventListener) shortMq.addEventListener("change", syncHeaderH);
+    }
+
+    // ── Screen-reader announcements for the run: status cards (preview, failed, progress, stopped, complete) are
+    //    written into #previewArea by innerHTML, so mirror them into two persistent live regions ──
+    function liveRegion(id, role) {
+      var r = document.createElement("div");
+      r.id = id; r.className = "sr-only"; r.setAttribute("role", role);
+      if (role === "status") { r.setAttribute("aria-live", "polite"); r.setAttribute("aria-atomic", "true"); }
+      document.body.appendChild(r);
+      return r;
+    }
+    var runStatus = liveRegion("sedgRunStatus", "status"), runAlert = liveRegion("sedgRunAlert", "alert");
+    var announceTimer = 0;
+    function announce(message, urgent) {
+      var region = urgent ? runAlert : runStatus, other = urgent ? runStatus : runAlert;
+      clearTimeout(announceTimer);
+      other.textContent = "";
+      region.textContent = "";
+      // A short gap between clearing and writing makes screen readers read a repeated message again
+      announceTimer = setTimeout(function () { region.textContent = message; }, 60);
+    }
+    var squash = function (t) { return (t || "").replace(/\s+/g, " ").trim(); };
+    var previewArea = document.getElementById("previewArea");
+    if (previewArea) {
+      var lastTitle = "", lastBucket = -1, lastProgressAt = 0, lastProgressText = "";
+      var readRun = function () {
+        var title = previewArea.querySelector(".preview-title");
+        var titleText = title ? squash(title.textContent) : "";
+        if (titleText !== lastTitle) {
+          lastTitle = titleText; lastBucket = -1; lastProgressText = "";
+          if (titleText) {
+            var detail = "";
+            var box = title.closest(".preview-box") || previewArea;
+            var lines = box.querySelectorAll(".status-line, p");
+            for (var i = 0; i < lines.length; i++) {
+              if (title.contains(lines[i]) || !(title.compareDocumentPosition(lines[i]) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+              detail = squash(lines[i].textContent);
+              if (detail) break;
+            }
+            if (detail.length > 300) detail = detail.slice(0, 297) + "...";
+            announce(titleText + (detail ? (/[.!?:]$/.test(titleText) ? " " : ". ") + detail : ""), /failed/i.test(titleText));
+            lastProgressAt = now();
+          }
+        }
+        var bar = previewArea.querySelector(".progress-bar");
+        var track = bar && bar.closest(".progress-container");
+        var pct = bar ? Math.max(0, Math.min(100, Math.round(parseFloat(bar.style.width) || 0))) : 0;
+        if (track) {
+          if (track.getAttribute("role") !== "progressbar") {
+            track.setAttribute("role", "progressbar");
+            track.setAttribute("aria-valuemin", "0");
+            track.setAttribute("aria-valuemax", "100");
+            track.setAttribute("aria-label", "Generation progress");
+          }
+          track.setAttribute("aria-valuenow", String(pct));
+        }
+        var progress = document.getElementById("generationProgressText");
+        if (progress && previewArea.contains(progress)) {
+          var text = squash(progress.textContent);
+          var bucket = Math.floor(pct / 10);
+          if (text && text !== lastProgressText && (bucket > lastBucket || now() - lastProgressAt >= 5000)) {
+            if (lastBucket >= 0 || pct > 0) announce(text, false);
+            lastBucket = bucket; lastProgressText = text; lastProgressAt = now();
+          }
+        }
+      };
+      var runQueued = false;
+      new MutationObserver(function () {
+        if (runQueued) return;
+        runQueued = true;
+        requestAnimationFrame(function () { runQueued = false; readRun(); });
+      }).observe(previewArea, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style"] });
+    }
+    // Total Samples is a read-only field the app recalculates; its value changes are not DOM text, so mirror them
+    var totalSamples = document.getElementById("totalSamples");
+    if (totalSamples) {
+      var lastTotal = totalSamples.value, totalTimer = 0;
+      var checkTotal = function () {
+        clearTimeout(totalTimer);
+        totalTimer = setTimeout(function () {
+          if (totalSamples.value === lastTotal) return;
+          lastTotal = totalSamples.value;
+          announce("Total samples: " + lastTotal, false);
+        }, 600);
+      };
+      ["input", "change", "click"].forEach(function (type) { document.addEventListener(type, checkTotal, { passive: true }); });
+    }
+
+    // ── Local Validate Setup result: tint the note as an error or success from its ❌ / ✅ prefix ──
+    var helperStatus = document.getElementById("helperStatus");
+    if (helperStatus) {
+      var tintHelper = function () {
+        var t = helperStatus.textContent;
+        helperStatus.classList.toggle("is-error", /^\s*❌/.test(t));
+        helperStatus.classList.toggle("is-success", /^\s*✅/.test(t));
+        helperStatus.classList.toggle("is-progress", /^\s*Checking/.test(t));
+      };
+      new MutationObserver(tintHelper).observe(helperStatus, { childList: true, subtree: true, characterData: true });
+      tintHelper();
+    }
+
+    // ── Community 'Start a topic': the title check reads as an error, the set-up notices stay neutral ──
+    var conversationNotice = document.getElementById("conversationNotice");
+    if (conversationNotice) {
+      var tintNotice = function () {
+        conversationNotice.classList.toggle("is-error", conversationNotice.textContent.trim().indexOf("Please give your topic a title") === 0);
+      };
+      new MutationObserver(tintNotice).observe(conversationNotice, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
+      tintNotice();
+    }
+
+    // ── Cost estimate: a total that is a prompt (no amount yet) reads as pending, and an empty rate field is flagged ──
+    var costResult = document.getElementById("costEstimateResult");
+    if (costResult) {
+      var markCost = function () {
+        var total = costResult.querySelector(".cost-total");
+        if (total) total.classList.toggle("is-pending", total.textContent.indexOf("$") === -1);
+        ["costRateIn", "costRateOut"].forEach(function (id) {
+          var input = document.getElementById(id);
+          if (input) input.classList.toggle("is-missing", input.value.trim() === "");
+        });
+      };
+      new MutationObserver(markCost).observe(costResult, { childList: true, subtree: true, characterData: true });
+      ["input", "change"].forEach(function (type) {
+        document.addEventListener(type, function (e) { if (e.target && (e.target.id === "costRateIn" || e.target.id === "costRateOut")) markCost(); }, { passive: true });
+      });
+      markCost();
+    }
+
     // ── Citation modal: move focus in on open, keep Tab inside, Escape closes, focus returns to the opener ──
     var modal = document.getElementById("citationModal");
     var returnFocus = null;
@@ -8748,7 +9098,72 @@ When the diagnostics below show an error, explain the likely cause first, then t
         else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
       });
+      // A press on the dimmed backdrop keeps focus in the dialog (it does not close it); a press past the content
+      // width is on the overlay's own scrollbar and stays draggable
+      modal.addEventListener("mousedown", function (e) { if (e.target === modal && e.offsetX < modal.clientWidth) e.preventDefault(); });
     }
+
+    // ── Focus that would fall to <body> lands on the next sensible control instead ──
+    // Focus a target only if nothing else took focus meanwhile
+    function rescueFocus(getTarget) {
+      var a = document.activeElement;
+      if (a && a !== document.body) return false;
+      var t = getTarget();
+      if (!t || t.disabled || !t.getClientRects().length) return false;
+      t.focus({ preventScroll: true });
+      return true;
+    }
+    // A Community menu item opens its tab but hides the menu that had focus: focus the opened tab
+    document.addEventListener("click", function (e) {
+      if (!e.target.closest || !e.target.closest('#communityMenu [role="menuitem"]')) return;
+      setTimeout(function () {
+        rescueFocus(function () { return document.querySelector('#tabIssue[aria-selected="true"], #tabConversation[aria-selected="true"], #tabResearch[aria-selected="true"]'); });
+      }, 0);
+    });
+    // Removing a question or a condition's stimulus deletes the pressed button: focus that list's add button.
+    // Stop generation disables its button and later removes it: focus Generate Responses once it is enabled again.
+    document.addEventListener("click", function (e) {
+      var btn = e.target.closest && e.target.closest(".remove-question-btn, #cloudStopBtn");
+      if (!btn || btn.disabled) return;
+      var getTarget;
+      if (btn.id === "cloudStopBtn") {
+        getTarget = function () { return document.querySelector('button[onclick="generateResponses()"]'); };
+        [0, 150, 600, 1500].forEach(function (ms) {
+          setTimeout(function () { requestAnimationFrame(function () { rescueFocus(getTarget); }); }, ms);
+        });
+        return;
+      }
+      var conditions = document.getElementById("conditionFields");
+      var inConditions = conditions && conditions.contains(btn);
+      getTarget = function () {
+        return document.querySelector(inConditions ? "#conditionFields .add-question-wrap button" : "#addQuestionButtonContainer button");
+      };
+      requestAnimationFrame(function () { rescueFocus(getTarget); });
+    }, true);
+
+    // ── Community tabs: Home/End jump to the first/last tab (arrow keys are handled by the app script) ──
+    var communityTabs = document.querySelector(".community-tabs");
+    if (communityTabs) communityTabs.addEventListener("keydown", function (e) {
+      if (e.key !== "Home" && e.key !== "End") return;
+      var tabs = communityTabs.querySelectorAll('[role="tab"]');
+      if (!tabs.length) return;
+      e.preventDefault();
+      var tab = tabs[e.key === "Home" ? 0 : tabs.length - 1];
+      tab.click();
+      tab.focus();
+    });
+
+    // ── Invalid fields: mirror the red input-invalid class as aria-invalid so the error is not colour-only ──
+    function syncInvalid(el) {
+      if (!el || el.nodeType !== 1) return;
+      if (el.classList.contains("input-invalid")) el.setAttribute("aria-invalid", "true");
+      else if (el.getAttribute("aria-invalid") === "true") el.removeAttribute("aria-invalid");
+    }
+    var formRoot = document.getElementById("main") || document.body;
+    Array.prototype.forEach.call(formRoot.querySelectorAll(".input-invalid"), syncInvalid);
+    new MutationObserver(function (records) {
+      for (var i = 0; i < records.length; i++) syncInvalid(records[i].target);
+    }).observe(formRoot, { attributes: true, attributeFilter: ["class"], subtree: true });
   })();
   </script>
 </body>
