@@ -31,6 +31,18 @@ from typing import Literal, Optional, Union
 OLLAMA_URL = "http://localhost:11434"
 SEDG_VERSION = "1.0.0"
 
+# Build stamp written by the GitHub build (write_build_info.py); absent when running from source
+try:
+    from build_info import BUILD_COMMIT, BUILD_DATE
+except ImportError:
+    BUILD_COMMIT, BUILD_DATE = "", ""
+
+# Where the helper looks for updates (the GitHub release the build publishes)
+UPDATE_API = os.environ.get("SEDG_UPDATE_URL",
+                            "https://api.github.com/repos/siva-insights/synthstudy.github.io/releases/tags/latest")
+RELEASES_PAGE = "https://github.com/siva-insights/synthstudy.github.io/releases/latest"
+MAC_ASSET, WINDOWS_ASSET = "OLSEDG-Helper-mac.zip", "OLSEDG-Helper.exe"
+
 # Hidden dir for history and temp CSV; final XLSX always goes to Downloads
 _APP_DIR = Path.home() / ".sedg_helper"
 _APP_DIR.mkdir(parents=True, exist_ok=True)
@@ -179,7 +191,8 @@ class SaveFileRequest(BaseModel):
 # API endpoints
 @app.get("/health")
 def health():
-    return {"helper_running": True, "message": "OLSEDG Helper is running"}
+    return {"helper_running": True, "message": "OLSEDG Helper is running",
+            "build_commit": BUILD_COMMIT, "build_date": BUILD_DATE}
 
 @app.post("/save-file", dependencies=[Depends(check_origin)])
 def save_file(req: SaveFileRequest):
@@ -808,6 +821,132 @@ def _excel_cell(text):
     return text[:EXCEL_CELL_LIMIT - len(note)] + note
 
 
+# Self-update: compare this build with the latest GitHub release, download it, check it against
+# GitHub's checksum, then a small script swaps it in after the helper closes and reopens it.
+# Anything that can't be done safely falls back to the manual download page.
+def check_for_update(build_commit=None):
+    """{"status": "up_to_date" | "update_available" | "source" | "unknown", "release": {...}}"""
+    build_commit = BUILD_COMMIT if build_commit is None else build_commit
+    if not build_commit:
+        return {"status": "source"}
+    try:
+        release = requests.get(UPDATE_API, timeout=10, headers={"Accept": "application/vnd.github+json"}).json()
+    except Exception:
+        return {"status": "unknown"}
+    body = release.get("body") or ""
+    commit = re.search(r"commit:\s*([0-9a-f]{40})", body)
+    if not commit:
+        return {"status": "unknown"}
+    built = re.search(r"built:\s*(\d{4}-\d{2}-\d{2})", body)
+    info = {"commit": commit.group(1), "date": built.group(1) if built else "",
+            "assets": {a.get("name"): a for a in release.get("assets", [])}}
+    return {"status": "up_to_date" if commit.group(1) == build_commit else "update_available", "release": info}
+
+
+def current_install():
+    """("mac", path to the .app) or ("windows", path to the .exe), or (None, reason it can't self-update)."""
+    if not getattr(sys, "frozen", False):
+        return None, "This helper is running from source code, so it can't update itself."
+    exe = Path(sys.executable).resolve()
+    if sys.platform == "darwin":
+        app = next((p for p in exe.parents if p.suffix == ".app"), None)
+        if app is None:
+            return None, "The helper's app bundle could not be found."
+        if "/AppTranslocation/" in str(app):
+            return None, ("macOS is running the helper from a temporary copy. Move OLSEDG Helper into your "
+                          "Applications folder, open it from there, and click Update again.")
+        if not os.access(app.parent, os.W_OK):
+            return None, f"The helper has no permission to replace itself in {app.parent}."
+        return "mac", app
+    if sys.platform.startswith("win"):
+        if not os.access(exe.parent, os.W_OK):
+            return None, f"The helper has no permission to replace itself in {exe.parent}."
+        return "windows", exe
+    return None, "Automatic updates are only available on Mac and Windows."
+
+
+def download_verified(asset, dest, progress=None):
+    """Download a release file and check it against GitHub's SHA-256 checksum; a mismatch is deleted."""
+    digest = asset.get("digest") or ""
+    if not digest.startswith("sha256:"):
+        raise RuntimeError("The release has no checksum, so the download can't be verified.")
+    sha, done, total = hashlib.sha256(), 0, asset.get("size") or 0
+    with requests.get(asset["browser_download_url"], stream=True, timeout=60) as response:
+        response.raise_for_status()
+        with open(dest, "wb") as f:
+            for chunk in response.iter_content(1 << 20):
+                f.write(chunk); sha.update(chunk); done += len(chunk)
+                if progress and total:
+                    progress(done / total)
+    if sha.hexdigest() != digest.split(":", 1)[1]:
+        Path(dest).unlink(missing_ok=True)
+        raise RuntimeError("The download did not match GitHub's checksum, so it was not installed.")
+
+
+def prepare_mac_update(app, asset, pid, progress=None, opener="open"):
+    """Download and unpack the new .app; returns a script that swaps it in once process `pid` exits."""
+    import shlex, tempfile
+    work = Path(tempfile.mkdtemp(prefix="sedg_update_"))
+    zip_path = work / "update.zip"
+    download_verified(asset, zip_path, progress)
+    subprocess.run(["ditto", "-x", "-k", str(zip_path), str(work / "new")], check=True)   # keeps permissions and links
+    new_app = next((work / "new").glob("*.app"), None)
+    if new_app is None or not (new_app / "Contents" / "MacOS").is_dir():
+        raise RuntimeError("The downloaded update does not contain the helper app.")
+    q = shlex.quote
+    script = work / "swap.sh"
+    script.write_text(f"""#!/bin/bash
+while kill -0 {pid} 2>/dev/null; do sleep 0.5; done
+OLD={q(str(app))}; NEW={q(str(new_app))}; BAK="$OLD.old-$$"
+if mv "$OLD" "$BAK" && mv "$NEW" "$OLD"; then
+  rm -rf "$BAK"
+  {opener} "$OLD"
+else
+  if [ -d "$BAK" ] && [ ! -e "$OLD" ]; then mv "$BAK" "$OLD"; fi
+  {opener} "$OLD"
+  {opener} {q(RELEASES_PAGE)}
+fi
+rm -rf {q(str(work))}
+""")
+    script.chmod(0o755)
+    return [str(script)]
+
+
+def prepare_windows_update(exe, asset, progress=None):
+    """Download the new .exe beside the current one; returns a batch file that swaps it in once the
+    helper has closed (retrying while Windows still holds the old file) and reopens it."""
+    import tempfile
+    new_exe = exe.with_name(exe.stem + ".new.exe")
+    download_verified(asset, new_exe, progress)
+    bat = Path(tempfile.gettempdir()) / f"sedg_update_{os.getpid()}.bat"
+    bat.write_text(f"""@echo off
+set tries=0
+:retry
+ping -n 2 127.0.0.1 >nul
+move /Y "{new_exe}" "{exe}" >nul 2>&1 && goto ok
+set /a tries+=1
+if %tries% lss 60 goto retry
+del "{new_exe}" >nul 2>&1
+start "" "{RELEASES_PAGE}"
+start "" "{exe}"
+goto end
+:ok
+start "" "{exe}"
+:end
+(goto) 2>nul & del "%~f0"
+""")
+    return ["cmd", "/c", str(bat)]
+
+
+def launch_detached(command):
+    if sys.platform.startswith("win"):
+        flags = 0x00000200 | 0x08000000   # new process group, no console window
+        subprocess.Popen(command, creationflags=flags, close_fds=True)
+    else:
+        subprocess.Popen(command, start_new_session=True, close_fds=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 # Generation job worker: runs in a background thread, generates one respondent per iteration
 def run_generation_job(job_id: str, data: GenerateRequest):
     try:
@@ -1322,7 +1461,95 @@ if __name__ == "__main__":
     hdr = tk.Frame(root, bg=C["blue"], height=46)
     hdr.pack(fill="x"); hdr.pack_propagate(False)
     tk.Label(hdr, text="OLSEDG Helper", bg=C["blue"], fg="white",
-             font=("Helvetica", 14, "bold")).pack(side="left", padx=16)
+             font=("Helvetica", 14, "bold")).pack(side="left", padx=(16, 6))
+
+    def _build_date_text():
+        if not BUILD_DATE:
+            return "running from source"
+        try:
+            return "built " + datetime.strptime(BUILD_DATE, "%Y-%m-%d").strftime("%d %b %Y").lstrip("0")
+        except ValueError:
+            return "built " + BUILD_DATE
+    tk.Label(hdr, text=_build_date_text(), bg=C["blue"], fg=C["sky"],
+             font=("Helvetica", 9)).pack(side="left", pady=(4, 0))
+
+    # Update control (top right): checks GitHub, then offers a one-click update
+    upd_lbl = tk.Label(hdr, text="Checking for updates…", bg=C["blue"], fg=C["sky"],
+                       font=("Helvetica", 9), cursor="hand2")
+    upd_lbl.pack(side="right", padx=14)
+    _update_state = {"status": None, "release": None, "busy": False}
+
+    def _show_update_state(result):
+        _update_state.update(status=result["status"], release=result.get("release"))
+        text, colour = {
+            "up_to_date": ("✓ Up to date", "#bbf7d0"),
+            "update_available": ("⬆ Update available — click to update", "#fde68a"),
+            "source": ("Running from source", C["sky"]),
+            "unknown": ("Couldn't check for updates (click to retry)", C["sky"]),
+        }[result["status"]]
+        upd_lbl.config(text=text, fg=colour)
+
+    def check_updates_async():
+        upd_lbl.config(text="Checking for updates…", fg=C["sky"])
+        def run():
+            result = check_for_update()
+            root.after(0, lambda: _show_update_state(result))
+        Thread(target=run, daemon=True).start()
+
+    def _manual_update(reason):
+        _update_state["busy"] = False
+        _show_update_state({"status": "update_available", "release": _update_state["release"]})
+        if messagebox.askyesno("Update could not be installed",
+                               f"{reason}\n\nOpen the download page to update manually instead?"):
+            webbrowser.open(RELEASES_PAGE)
+
+    def _exit_for_update():
+        # Leave Ollama running: the reopened helper uses it straight away
+        server.should_exit = True
+        root.destroy()
+        os._exit(0)
+
+    def start_update():
+        if any(j.get("status") in ("started", "generating") for j in JOBS.values()):
+            messagebox.showinfo("Generation running",
+                                "A generation is still running. Update the helper after it finishes.")
+            return
+        kind, target = current_install()
+        if kind is None:
+            _manual_update(target); return
+        asset = (_update_state["release"] or {}).get("assets", {}).get(MAC_ASSET if kind == "mac" else WINDOWS_ASSET)
+        if not asset:
+            _manual_update("The new version's file was not found in the release."); return
+        size_mb = (asset.get("size") or 0) / 1024**2
+        if not messagebox.askyesno("Update OLSEDG Helper",
+                                   f"Download and install the new version now (about {size_mb:.0f} MB)?\n\n"
+                                   "The helper will close and reopen by itself when it is done."):
+            return
+        _update_state["busy"] = True
+        def progress(fraction):
+            root.after(0, lambda: upd_lbl.config(text=f"Downloading update… {fraction * 100:.0f}%", fg="#fde68a"))
+        def run():
+            try:
+                if kind == "mac":
+                    command = prepare_mac_update(target, asset, os.getpid(), progress)
+                else:
+                    command = prepare_windows_update(target, asset, progress)
+                root.after(0, lambda: upd_lbl.config(text="Installing… the helper will reopen", fg="#fde68a"))
+                launch_detached(command)
+                root.after(800, _exit_for_update)
+            except Exception as ex:
+                reason = f"The update failed: {ex}"   # keep the text: Python clears `ex` after this block
+                root.after(0, lambda: _manual_update(reason))
+        Thread(target=run, daemon=True).start()
+
+    def on_update_click(e=None):
+        if _update_state["busy"]:
+            return
+        if _update_state["status"] == "update_available":
+            start_update()
+        elif _update_state["status"] in ("up_to_date", "unknown"):
+            check_updates_async()
+    upd_lbl.bind("<Button-1>", on_update_click)
 
     # Notebook styles
     sty = ttk.Style(); sty.theme_use("clam")
@@ -1710,8 +1937,9 @@ if __name__ == "__main__":
                                         refresh_t3()
                                     root.after(0, af)
                                 except Exception as ex:
+                                    message = str(ex)   # Python clears `ex` after this block
                                     root.after(0, lambda: t3_stat.config(
-                                        text=str(ex), fg=C["red"]))
+                                        text=message, fg=C["red"]))
                             Thread(target=do_rm, daemon=True).start()
                         return rm
 
@@ -1738,6 +1966,7 @@ if __name__ == "__main__":
     # Startup + window close handler: trigger initial Ollama check and wire WM_DELETE_WINDOW
     Thread(target=do_check, daemon=True).start()
     root.after(800, refresh_t3)
+    root.after(1500, check_updates_async)
 
     def on_close():
         try:
