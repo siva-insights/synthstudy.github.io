@@ -216,6 +216,19 @@ def estimate_time(model_name: str, total_respondents: int):
         "message": f"Estimated generation time: approximately {estimated_minutes} minutes."
     }
 
+def model_name_matches(wanted, installed):
+    # Ollama stores a model pulled without a tag (e.g. "llama3.2") as "llama3.2:latest"
+    wanted = (wanted or "").strip()
+    return installed == wanted or (":" not in wanted and installed == f"{wanted}:latest")
+
+
+def pull_error_message(model, error):
+    if "file does not exist" in error or "not found" in error:
+        return (f'"{model}" was not found in the Ollama library. Check the spelling '
+                f'(for example gemma3:4b) at ollama.com/library.')
+    return f"Ollama could not download {model}: {error}"
+
+
 @app.get("/check-model/{model_name}", dependencies=[Depends(check_origin)])
 def check_model(model_name: str):
     try:
@@ -224,7 +237,7 @@ def check_model(model_name: str):
 
         models = response.json().get("models", [])
         installed_models = [m["name"] for m in models]
-        model_installed = model_name in installed_models
+        model_installed = any(model_name_matches(model_name, n) for n in installed_models)
 
         return {
             "helper_running": True,
@@ -1155,6 +1168,7 @@ if __name__ == "__main__":
                 if _ollama_ok(): ok = True; break
         def u():
             if ok:
+                refresh_t3()   # Ollama may have just started: list its models now
                 t1_stat.config(text="✓  Ollama is running.", fg=C["green"])
                 t1_det.config(text="Proceed to Install Model to choose your LLM.")
                 t1_lnk.config(text="")
@@ -1222,7 +1236,7 @@ if __name__ == "__main__":
     def _check_installed_async(model_name, callback):
         def run():
             names = [m.get("name", "") for m in _installed_models()]
-            callback(model_name in names)
+            callback(any(model_name_matches(model_name, n) for n in names))
         Thread(target=run, daemon=True).start()
 
     def on_t2_select(e=None):
@@ -1294,6 +1308,7 @@ if __name__ == "__main__":
                 t2_btn.config(state="normal", text="Install Model")
                 t2_badge.config(bg=C["green_bg"])
                 t2_badge_lbl.config(text="✓  Installed", fg=C["green"], bg=C["green_bg"])
+                refresh_t3()   # show the new model in Manage Models
             root.after(0, u)
 
         def on_err(msg):
@@ -1315,10 +1330,17 @@ if __name__ == "__main__":
                 for line in resp.iter_lines():
                     if line:
                         d = json.loads(line)
+                        # Ollama reports a failed download (e.g. a misspelled name) as an
+                        # "error" line inside an HTTP 200 reply, so check every line
+                        if d.get("error"):
+                            on_err(pull_error_message(model, d["error"])); return
                         on_p(d.get("status", ""), d.get("total", 0), d.get("completed", 0))
                         if d.get("status") == "success":
                             on_done(); return
-                on_done()
+                if not resp.ok:
+                    on_err(f"Ollama could not download {model} (HTTP {resp.status_code})."); return
+                on_err("The download stopped before it finished. Check your internet "
+                       "connection and click Install Model again.")
             except Exception as ex:
                 on_err(str(ex))
 
@@ -1421,6 +1443,9 @@ if __name__ == "__main__":
         Thread(target=do, daemon=True).start()
 
     t3_ref.config(command=refresh_t3)
+    # Re-read the installed models each time Manage Models is opened
+    nb.bind("<<NotebookTabChanged>>",
+            lambda e: refresh_t3() if nb.select() == str(tab3) else None)
 
     # Footer: copyright label at the bottom of the window
     ftr = tk.Frame(root, bg=C["bg"])
