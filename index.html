@@ -1067,7 +1067,7 @@
           <td><label for="seedInput">Random seed (optional):
             <span class="tooltip">?
               <span class="tooltip-text">
-                Controls persona order and condition assignment so a run can be reproduced later. Leave blank to auto-generate one; the seed actually used will be filled in here after Preview or Generate.
+                Controls persona order and condition assignment so a run can be reproduced later. It is not sent to the model, so answers can vary between respondents. Leave blank to auto-generate one; the seed actually used will be filled in here after Preview or Generate.
               </span>
             </span>
           </label></td>
@@ -5880,8 +5880,9 @@ Important rules:
       const body = {
         model: modelName,
         messages: [{ role: "user", content }],
-        temperature: temperature,
-        seed: getSeed()
+        temperature: temperature
+        // No seed: the run seed only decides persona and condition assignment. One shared seed would push
+        // respondents with identical prompts (e.g. No persona) towards identical answers.
       };
       const reasoningField = reasoningRequestField("openai-gpt", modelName, effort);
       applyReasoningField(body, reasoningField);
@@ -6703,6 +6704,7 @@ Important rules:
           { key: "temperature", value: temperature },
           ...(temperature === TEMPERATURE_NOT_USED ? [{ key: "temperature_entered", value: context.temperatureEntered ?? "" }] : []),
           { key: "seed", value: seed },
+          { key: "seed_used_for", value: "persona and condition assignment only (not sent to the model)" },
           { key: "prompt_template_hash", value: context.promptTemplateHash ?? "" },
           { key: "generated_at_utc", value: new Date().toISOString() },
           { key: "n_conditions", value: conditionCount },
