@@ -231,6 +231,66 @@ def pull_error_message(model, error):
     return f"Ollama could not download {model}: {error}"
 
 
+HF_MODEL_RE = re.compile(r"^(?:https?://)?(?:hf\.co|huggingface\.co)/([\w.-]+/[\w.-]+?)(?::([\w.-]+))?/?$", re.I)
+GGUF_QUANT_RE = re.compile(
+    r"(?<![A-Za-z0-9])((?:UD-)?(?:IQ\d_[A-Z0-9]+(?:_[A-Z0-9]+)?|TQ\d_\d|Q\d_K(?:_[A-Z]{1,2})?|Q\d_\d|BF16|F16|F32|MXFP4))(?![A-Za-z0-9])",
+    re.I)
+HF_MANIFEST_ACCEPT = {"Accept": "application/vnd.docker.distribution.manifest.v2+json"}
+
+
+def huggingface_tag_help(model, error):
+    """For a failed hf.co/... download: (message, [(name, size_text)]) with the names Hugging Face
+    really serves to Ollama, or None when the model isn't from Hugging Face or the tag was fine."""
+    match = HF_MODEL_RE.match((model or "").strip())
+    if not match:
+        return None
+    repo, tag = match.group(1), match.group(2) or "latest"
+    try:
+        tree = requests.get(f"https://huggingface.co/api/models/{repo}/tree/main?recursive=1", timeout=10)
+    except requests.RequestException:
+        return None
+    if tree.status_code in (401, 403, 404):
+        return (f'Hugging Face could not find "{repo}", or it is private or gated. Check the name '
+                f"on huggingface.co/{repo} (it is usually written as hf.co/owner/model-name).", [])
+    if not tree.ok:
+        return None
+    try:   # the typed version exists: the download failed for another reason, so give the usual message
+        if requests.get(f"https://huggingface.co/v2/{repo}/manifests/{tag}",
+                        headers=HF_MANIFEST_ACCEPT, timeout=10).ok:
+            return None
+    except requests.RequestException:
+        return None
+    candidates = []
+    for f in tree.json():
+        name = f.get("path", "").rsplit("/", 1)[-1]
+        if not name.lower().endswith(".gguf") or "mmproj" in name.lower():
+            continue
+        for quant in GGUF_QUANT_RE.findall(name[:-5]):
+            if quant.upper() not in (c.upper() for c in candidates):
+                candidates.append(quant)
+    working = []
+    for candidate in candidates[:15] + ["latest"]:
+        if candidate.lower() == tag.lower():
+            continue
+        try:
+            r = requests.get(f"https://huggingface.co/v2/{repo}/manifests/{candidate}",
+                             headers=HF_MANIFEST_ACCEPT, timeout=10)
+        except requests.RequestException:
+            continue
+        if not r.ok:
+            continue
+        size = sum(l.get("size", 0) for l in r.json().get("layers", [])
+                   if l.get("mediaType", "").endswith(".model"))
+        working.append((f"hf.co/{repo}:{candidate}", f"{size / 1e9:.1f} GB" if size else ""))
+    if not working:
+        return (f'Ollama cannot download any version of "{repo}" from Hugging Face. The model may only work '
+                f"with other software (for example llama.cpp); check its page on huggingface.co/{repo}.", [])
+    # Usual choice first: Q4_K_M (Ollama's normal default), then "latest", then the rest
+    working.sort(key=lambda w: 0 if w[0].upper().endswith(":Q4_K_M") else 1 if w[0].endswith(":latest") else 2)
+    return (f'Hugging Face has no "{tag}" version of this model that Ollama can download. '
+            f"Click one of the names below to use it, then click Install Model.", working)
+
+
 @app.get("/check-model/{model_name}", dependencies=[Depends(check_origin)])
 def check_model(model_name: str):
     try:
@@ -1303,6 +1363,27 @@ if __name__ == "__main__":
 
     t2_stat = tk.Label(p2, text="", font=("Helvetica", 10), bg=C["card"], wraplength=440)
     t2_stat.pack(anchor="w", pady=(6, 0))
+    t2_sug = tk.Frame(p2, bg=C["card"])   # names that work, offered after a failed Hugging Face download
+    t2_sug.pack(anchor="w")
+
+    def _use_suggested(name):
+        t2_var.set("Other Model")
+        t2_of.pack(anchor="w", pady=(6, 0), before=t2_badge)
+        t2_ov.set(name)
+        for w in t2_sug.winfo_children(): w.destroy()
+        t2_stat.config(text=f"{name} filled in. Click Install Model.", fg=C["muted"])
+
+    def _show_suggestions(suggestions):
+        for w in t2_sug.winfo_children(): w.destroy()
+        suggestions = suggestions or []
+        for name, size in suggestions[:6]:
+            tk.Button(t2_sug, text=f"{name}" + (f"   ({size})" if size else ""),
+                      command=lambda n=name: _use_suggested(n),
+                      font=("Helvetica", 9), relief="flat", bd=0, bg=C["row"], fg=C["blue"],
+                      activebackground=C["border"], padx=8, pady=3, cursor="hand2").pack(anchor="w", pady=2)
+        if len(suggestions) > 6:
+            tk.Label(t2_sug, text=f"…and {len(suggestions) - 6} more versions on the model's Hugging Face page.",
+                     font=("Helvetica", 9), fg=C["muted"], bg=C["card"]).pack(anchor="w")
     t2_lnk  = tk.Label(p2, text="", font=("Helvetica", 10, "underline"),
                         fg=C["blue"], bg=C["card"], cursor="hand2")
     t2_lnk.pack(anchor="w")
@@ -1368,6 +1449,7 @@ if __name__ == "__main__":
             t2_stat.config(text="Please select or enter a model name.", fg=C["red"]); return
 
         t2_btn.config(state="disabled", text="Installing…")
+        for w in t2_sug.winfo_children(): w.destroy()
         t2_stat.config(text="", fg=C["muted"])
         t2_pf.pack(anchor="w", pady=(10, 0), before=t2_stat)
         t2_pg["value"] = 0; t2_pl.config(text=""); t2_lnk.config(text="")
@@ -1393,9 +1475,10 @@ if __name__ == "__main__":
                 refresh_t3()   # show the new model in Manage Models
             root.after(0, u)
 
-        def on_err(msg):
+        def on_err(msg, suggestions=None):
             def u():
                 t2_stat.config(text=f"Error: {msg}", fg=C["red"])
+                _show_suggestions(suggestions)
                 t2_pf.pack_forget()
                 t2_btn.config(state="normal", text="Install Model")
             root.after(0, u)
@@ -1415,7 +1498,13 @@ if __name__ == "__main__":
                         # Ollama reports a failed download (e.g. a misspelled name) as an
                         # "error" line inside an HTTP 200 reply, so check every line
                         if d.get("error"):
-                            on_err(pull_error_message(model, d["error"])); return
+                            root.after(0, lambda: t2_pl.config(text="Checking which versions are available…"))
+                            hf_help = huggingface_tag_help(model, d["error"])
+                            if hf_help:
+                                on_err(*hf_help)
+                            else:
+                                on_err(pull_error_message(model, d["error"]))
+                            return
                         on_p(d.get("status", ""), d.get("total", 0), d.get("completed", 0))
                         if d.get("status") == "success":
                             on_done(); return
