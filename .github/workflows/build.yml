@@ -45,6 +45,7 @@ jobs:
           python -m venv build-venv
           .\build-venv\Scripts\python.exe -m pip install --upgrade pip
           .\build-venv\Scripts\pip.exe install -r requirements.txt
+          .\build-venv\Scripts\python.exe write_build_info.py
           $flags = @(
             '--onefile', '--windowed',
             '--name', 'OLSEDG-Helper',
@@ -54,6 +55,7 @@ jobs:
             '--hidden-import=openpyxl',
             '--hidden-import=docx',
             '--hidden-import=requests',
+            '--hidden-import=build_info',
             '--collect-all', 'datasets',
             '--collect-all', 'pandas',
             '--collect-all', 'openpyxl',
@@ -119,8 +121,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --cleanup-tag --yes 2>/dev/null || true
+          # The helper's Update button reads the commit and build date from these notes
+          NOTES="Built automatically from \`backend/app.py\` on $(date -u '+%Y-%m-%d %H:%M UTC').
+
+          commit: ${GITHUB_SHA}
+          built: $(date -u '+%Y-%m-%d')"
           gh release create latest \
             --title "OLSEDG Helper (latest build)" \
-            --notes "Built automatically from \`backend/app.py\` on $(date -u '+%Y-%m-%d %H:%M UTC')." \
+            --notes "$NOTES" \
             release-assets/OLSEDG-Helper-mac.zip \
             release-assets/OLSEDG-Helper.exe

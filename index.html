@@ -653,7 +653,7 @@
     <div class="section" id="secLlmSetup">
       <h2>LLM Setup</h2>
       <label>
-        <input type="radio" name="llmProviderType" value="local" onchange="toggleLlmProviderSections(); updateInputEstimate();">
+        <input type="radio" name="llmProviderType" value="local" onchange="toggleLlmProviderSections(); updateInputEstimate(); scheduleLocalThinkingCheck(0);">
         Run LLM in Local Machine
         <span class="tooltip">?
           <span class="tooltip-text">
@@ -733,7 +733,7 @@
           </span>
         </span>
       </label>
-      <select id="modelChoice" name="modelChoice" onchange="updateInputEstimate(); updateModelCapabilityDisplay('modelChoice'); toggleOtherModelInput('modelChoice');">
+      <select id="modelChoice" name="modelChoice" onchange="updateInputEstimate(); updateModelCapabilityDisplay('modelChoice'); toggleOtherModelInput('modelChoice'); scheduleLocalThinkingCheck(0);">
         <option value="">Select a model</option>
         <option value="deepseek-r1:14b">deepseek-r1:14b</option>
         <option value="gemma3:4b">gemma3:4b</option>
@@ -748,8 +748,22 @@
         <option value="qwen3:14b">qwen3:14b</option>
         <option value="other">Other Model</option>
       </select>
-      <input type="text" id="modelChoiceOther" name="modelChoiceOther" placeholder="Enter model name (e.g. llama3.2:1b)" oninput="updateInputEstimate()" hidden>
+      <input type="text" id="modelChoiceOther" name="modelChoiceOther" placeholder="Enter model name (e.g. llama3.2:1b)" oninput="updateInputEstimate(); scheduleLocalThinkingCheck();" hidden>
       <div id="modelChoiceCapability" class="model-capability-info"></div>
+      <!-- Reasoning (thinking) for local models: shown once the OLSEDG Helper reports what the model supports -->
+      <div id="localThinkingSection" hidden>
+        <label for="localThinking">Reasoning (thinking):
+          <span class="tooltip">?
+            <span class="tooltip-text">
+              Some local models (for example deepseek-r1 and qwen3) can think before answering. <strong>On</strong> is the model's own
+              default; <strong>Off</strong> answers directly, which is usually much faster. The downloaded file records exactly what was
+              sent to the model and whether it actually returned any thinking.
+            </span>
+          </span>
+        </label>
+        <select id="localThinking" name="localThinking" onchange="updateInputEstimate()"></select>
+        <div id="localThinkingNote" class="model-capability-info"></div>
+      </div>
       <div class="helper-buttons">
         <button onclick="checkSetup()">Validate Setup</button>
       </div>
@@ -1512,6 +1526,66 @@ Important rules:
       return value === "other" ? (document.getElementById("modelChoiceOther")?.value.trim() || "") : value;
     }
 
+    // Reasoning (thinking) for local models: the OLSEDG Helper asks Ollama what the chosen model supports
+    let _localThinkingSeq = 0;
+    let _localThinkingTimer = null;
+    let _pendingLocalThinking = null;   // from a loaded Study Info file, applied once the options exist
+
+    function scheduleLocalThinkingCheck(delay = 500) {
+      clearTimeout(_localThinkingTimer);
+      _localThinkingTimer = setTimeout(updateLocalThinkingOptions, delay);
+    }
+
+    async function updateLocalThinkingOptions() {
+      const section = document.getElementById("localThinkingSection");
+      const select = document.getElementById("localThinking");
+      const note = document.getElementById("localThinkingNote");
+      if (!section || !select) return;
+      const isLocal = document.querySelector('input[name="llmProviderType"]:checked')?.value === "local";
+      const model = getLocalModelName();
+      const seq = ++_localThinkingSeq;
+      if (!isLocal || !model) { section.hidden = true; return; }
+      let info = null;
+      try {
+        const response = await fetch(`http://localhost:8000/model-info/${encodeURIComponent(model)}`);
+        if (response.ok) info = await response.json();
+      } catch (_) { /* helper not running, or an older helper without this check */ }
+      if (seq !== _localThinkingSeq) return;
+      if (!info?.success || !info.installed) { section.hidden = true; return; }
+      const previous = _pendingLocalThinking ?? (select.disabled ? "" : select.value);
+      const options = !info.thinking ? [["", "Not available for this model"]]
+        : info.think_levels ? info.think_levels.map(level => [level, level[0].toUpperCase() + level.slice(1)])
+        : [["on", "On (model default)"], ["off", "Off"]];
+      select.innerHTML = options.map(([value, text]) => `<option value="${value}">${text}</option>`).join("");
+      select.disabled = !info.thinking;
+      if (options.some(([value]) => value === previous)) select.value = previous;
+      else if (info.think_levels) select.value = "medium";
+      _pendingLocalThinking = null;
+      note.textContent = !info.thinking ? `${model} answers directly; it has no thinking mode.`
+        : info.think_levels ? "Sets how much this model thinks before answering."
+        : "Off answers directly, which is usually much faster.";
+      section.hidden = false;
+      updateInputEstimate();
+    }
+
+    // Value sent to the helper as "think": true / false / a level, or null when there is no setting
+    function getLocalThinkValue() {
+      const section = document.getElementById("localThinkingSection");
+      const select = document.getElementById("localThinking");
+      if (!section || section.hidden || !select || select.disabled || !select.value) return null;
+      if (select.value === "on") return true;
+      if (select.value === "off") return false;
+      return select.value;
+    }
+
+    function getLocalThinkingLabel() {
+      const section = document.getElementById("localThinkingSection");
+      const select = document.getElementById("localThinking");
+      if (document.querySelector('input[name="llmProviderType"]:checked')?.value !== "local") return "";
+      if (!section || section.hidden || !select) return "";
+      return select.options[select.selectedIndex]?.text || "";
+    }
+
     function getSelectedModelName() {
       const selectedProvider = document.querySelector('input[name="llmProviderType"]:checked');
 
@@ -2248,6 +2322,7 @@ Important rules:
         statusBox.innerHTML = `
           ✅ Setup complete. OLSEDG Helper is running, Ollama is available, and <b>${escapeHTML(modelName)}</b> is ready to use.
         `;
+        updateLocalThinkingOptions();
     
       } catch (error) {
         statusBox.innerHTML = `
@@ -4363,9 +4438,15 @@ Important rules:
             else if (key === "Number of Audio Files") config.audioCount = parseInt(val) || 0;
             else if (key === "Number of Videos")   config.videoCount = parseInt(val) || 0;
             else if (key === "Reasoning Effort") {
-              // "Default (…)", "Not available…", "Not applicable…" → no setting; a level label → its value; else typed text
-              const match = Object.entries(REASONING_EFFORT_LABELS).find(([, label]) => label === val);
-              config.reasoningEffort = /^(Default|Not available|Not applicable)/.test(val) ? "" : (match ? match[0] : val.toLowerCase());
+              // Local thinking switch ("On (model default)" / "Off") is kept apart from the cloud levels
+              if (/^(On \(model default\)|Off)$/.test(val)) {
+                config.localThinking = val === "Off" ? "off" : "on";
+                config.reasoningEffort = "";
+              } else {
+                // "Default (…)", "Not available…", "Not applicable…" → no setting; a level label → its value; else typed text
+                const match = Object.entries(REASONING_EFFORT_LABELS).find(([, label]) => label === val);
+                config.reasoningEffort = /^(Default|Not available|Not applicable)/.test(val) ? "" : (match ? match[0] : val.toLowerCase());
+              }
             }
             else if (key === "Persona Source") {
               config.personaSource = val.includes("No persona") ? "none"
@@ -4491,6 +4572,8 @@ Important rules:
       if (config.reasoningEffort !== undefined) {
         _pendingReasoningEffort = config.reasoningEffort;
         updateReasoningEffortOptions();
+        _pendingLocalThinking = config.localThinking || config.reasoningEffort || null;
+        scheduleLocalThinkingCheck(0);
       }
 
       const personaSel = document.getElementById("personaSelection");
@@ -4665,7 +4748,7 @@ Important rules:
         new Paragraph({ text: `Number of Images: ${imageCount}` }),
         new Paragraph({ text: `Number of Audio Files: ${getMediaCount("audio")}` }),
         new Paragraph({ text: `Number of Videos: ${getMediaCount("video")}` }),
-        new Paragraph({ text: `Reasoning Effort: ${getSelectedReasoningEffortLabel() || "Not applicable (local model)"}` }),
+        new Paragraph({ text: `Reasoning Effort: ${getSelectedReasoningEffortLabel() || getLocalThinkingLabel() || "Not applicable (local model)"}` }),
 
         new Paragraph({ text: "Generic Instruction for LLM Input", heading: HeadingLevel.HEADING_2 }),
         new Paragraph({ text: genericInstruction }),
@@ -5182,7 +5265,8 @@ Important rules:
         stimuli_assignment: payloadStimuliAssignment,
         custom_personas: customPersonas,
         images: Object.keys(imagesPayload).length > 0 ? imagesPayload : null,
-        seed: getSeed()
+        seed: getSeed(),
+        think: getLocalThinkValue()
       });
       addLog(`Payload built — size: ${(payloadBody.length / 1024).toFixed(1)} KB`);
 
@@ -5303,7 +5387,8 @@ Important rules:
               timeStr = " · Estimating time…";
             }
             progressText.innerHTML =
-              `${completed} of ${total} respondents completed (${percent}%)${timeStr}`;
+              `${completed} of ${total} respondents completed (${percent}%)${timeStr}` +
+              (data.speed_notice ? `<br><span style="color:#b45309;">⚠ ${escapeHTML(data.speed_notice)}</span>` : "");
           }
 
           if (data.status === "complete" || data.status === "stopped") {
@@ -5728,6 +5813,12 @@ Important rules:
 
     // reasoning_effort column in the preview: the exact field that will be sent with the current selection
     function previewReasoningColumnText() {
+      if (document.querySelector('input[name="llmProviderType"]:checked')?.value === "local") {
+        const section = document.getElementById("localThinkingSection");
+        if (!section || section.hidden) return "";
+        const think = getLocalThinkValue();
+        return think === null ? "not supported by this model" : `think: ${JSON.stringify(think)}`;
+      }
       if (document.querySelector('input[name="llmProviderType"]:checked')?.value !== "cloud") return "";
       const provider = document.getElementById("cloudModelProvider")?.value || "";
       const field = reasoningRequestField(provider, getSelectedModelName(), getSelectedReasoningEffort());

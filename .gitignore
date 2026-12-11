@@ -11,3 +11,6 @@ __pycache__/
 .claude/
 backend/build-venv/
 .pytest_cache/
+
+# Written at build time by backend/write_build_info.py
+backend/build_info.py
