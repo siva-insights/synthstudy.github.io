@@ -153,7 +153,8 @@
     input[type="number"], input[readonly] { font-variant-numeric: tabular-nums; }
     input::placeholder, textarea::placeholder { color: var(--placeholder); opacity: 1; }
     input[type="text"]:focus, input[type="number"]:focus, input[type="password"]:focus, textarea:focus, select:focus {
-      outline: none; border-color: var(--accent); box-shadow: var(--ring);
+      /* A transparent outline is invisible in the light theme (the ring shows focus) and turns into the system colour in forced-colors mode */
+      outline: 2px solid transparent; outline-offset: 1px; border-color: var(--accent); box-shadow: var(--ring);
     }
     @media (hover: hover) and (pointer: fine) {
       input[type="text"]:hover:not(:focus):not([readonly]), input[type="number"]:hover:not(:focus):not([readonly]),
@@ -188,7 +189,7 @@
     input, select, textarea { font-family: inherit; }
     input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
     input.input-invalid { border-color: var(--danger-solid) !important; box-shadow: 0 0 0 3px rgba(217, 45, 32, 0.14); }
-    input.input-invalid:focus { box-shadow: 0 0 0 1px var(--danger-solid), 0 0 0 4px rgba(217, 45, 32, 0.18); }
+    input.input-invalid:focus { outline: 2px solid transparent; outline-offset: 1px; box-shadow: 0 0 0 1px var(--danger-solid), 0 0 0 4px rgba(217, 45, 32, 0.18); }
     @media (pointer: coarse) {
       input[type="text"], input[type="number"], input[type="password"], textarea, select { font-size: max(16px, 1rem); min-height: 44px; }
     }
@@ -238,6 +239,8 @@
     .btn-lg { min-height: 46px; padding: 10px 22px; font-size: var(--text-base); font-weight: 600; border-radius: var(--r-md); }
     .btn-sm { min-height: 32px; padding: 5px 11px; font-size: var(--text-sm); }
     /* Icon drawn in CSS: setStudyConfigLoading() rewrites the button's textContent, which would drop an inline <svg> */
+    /* Holds its 'Load Study Config' width (163px with the icon) while it reads 'Loading…' */
+    #loadStudyConfigBtn { min-width: 163px; justify-content: center; }
     #loadStudyConfigBtn::before {
       content: ""; width: 16px; height: 16px; flex: none; background-color: currentColor;
       -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15.5V4M7 9l5-5 5 5M5 20h14'/%3E%3C/svg%3E") center / contain no-repeat;
@@ -260,7 +263,7 @@
     }
     @media (prefers-reduced-transparency: reduce) { .sedg-nav { background: #fff; backdrop-filter: none; -webkit-backdrop-filter: none; } }
     .sedg-nav-inner {
-      max-width: 1400px; margin: 0 auto; min-height: 60px; padding: 0 24px;
+      max-width: 87.5rem; margin: 0 auto; min-height: 60px; padding: 0 24px;
       display: flex; align-items: center; gap: 16px;
     }
     .sedg-nav-brand {
@@ -273,6 +276,7 @@
       overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
     }
     .sedg-nav-links::-webkit-scrollbar { display: none; }
+    .sedg-nav-links a:focus-visible { outline-offset: -2px; }   /* inset, like the Community tabs: the scrolling strip clips anything outside a link */
     .sedg-nav-links a {
       flex: none; display: inline-flex; align-items: center; gap: 6px;
       min-height: 36px; padding: 6px 8px; border-radius: var(--r-sm);
@@ -314,10 +318,10 @@
     @media (hover: hover) and (pointer: fine) { .sedg-nav-menu button:hover { background: var(--surface-3); color: var(--text); } }
     /* Header adaptation, measured against the bar's width: the views pill goes first, then the step numbers;
        below that the step links scroll sideways under an edge fade. One row down to 601px, two rows on phones. */
-    @container sedgnav (max-width: 1339px) { .site-metrics { display: none; } }   /* below this the reserved pill width would push the step links into scrolling */
-    @container sedgnav (max-width: 1079px) { .sedg-nav-links a { padding: 6px 6px; gap: 5px; font-size: 0.84375rem; } .sedg-nav-inner { padding: 0 16px; } }
-    @container sedgnav (max-width: 1029px) { .nav-step { display: none; } }
-    @container sedgnav (max-width: 980px) { .sedg-nav-links { justify-content: flex-start; } .sedg-nav-inner { gap: 12px; } }
+    @container sedgnav (max-width: 83.7rem) { .site-metrics { display: none; } }   /* below this the reserved pill width would push the step links into scrolling */
+    @container sedgnav (max-width: 67.4rem) { .sedg-nav-links a { padding: 6px 6px; gap: 5px; font-size: 0.84375rem; } .sedg-nav-inner { padding: 0 16px; } }
+    @container sedgnav (max-width: 64.3rem) { .nav-step { display: none; } }
+    @container sedgnav (max-width: 61.25rem) { .sedg-nav-links { justify-content: flex-start; } .sedg-nav-inner { gap: 12px; } }
     @media (max-width: 1100px) { .sedg-nav-end { padding-right: 52px; } }
     @media (max-width: 1100px) and (min-width: 601px) { .nav-step { display: none; } }
     @media (max-width: 860px) { .sedg-nav-inner { padding: 0 12px; } }
@@ -350,9 +354,18 @@
       margin-top: 16px; background: var(--surface);
       border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: var(--shadow-panel);
     }
+    /* While the page boots, the empty Stimuli slot (filled on window load) holds a blank panel of the measured height,
+       so Steps 4-6 do not jump down when it arrives; html.sedg-ready is set by the sedg-ui script after load */
+    html:not(.sedg-ready) #conditionFields:empty {
+      display: block; min-height: 70.7rem; margin-top: 16px; background: var(--surface);
+      border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: var(--shadow-panel);
+    }
+    @media (max-width: 720px) { html:not(.sedg-ready) #conditionFields:empty { min-height: 80rem; } }
+    @media (max-width: 600px) { html:not(.sedg-ready) #conditionFields:empty { min-height: 86rem; } }
+    @media (max-width: 430px) { html:not(.sedg-ready) #conditionFields:empty { min-height: 93.5rem; } }
     .panel-head { display: flex; align-items: flex-start; gap: 14px; padding: 20px 24px 18px; border-bottom: 1px solid var(--border); }
     .panel-head-text { flex: 1; min-width: 0; }
-    .panel-head h2 { font-size: var(--text-lg); line-height: 1.35; font-weight: 650; letter-spacing: -0.012em; }
+    .panel-head h2, .panel-head h3 { font-size: var(--text-lg); line-height: 1.35; font-weight: 650; letter-spacing: -0.012em; }
     .panel-desc { margin: 3px 0 0; font-size: var(--text-md); color: var(--text-3); line-height: 1.5; }
     .panel-head-actions { flex: none; display: flex; align-items: center; gap: 6px; align-self: center; }
     .panel-body { padding: 20px 24px 24px; }
@@ -405,7 +418,7 @@
     .note b, .note strong { color: var(--text-2); }
     /* Reading measure: plain help text stops near 72 characters a line; tinted notes keep their full-width box and
        cap the text inside it */
-    .cost-note, .run-outcome > span, .callout-body { max-width: 72ch; text-wrap: pretty; }
+    .cost-note, .run-outcome > span, .callout-body, .panel-desc, .preview-box > p, .setup-tip > p, .community-check, .community-footnote, .est-meta { max-width: 72ch; text-wrap: pretty; }
     @media (min-width: 601px) {
       #genericInstructionNote, .note.note-measure { padding-inline-end: max(12px, calc(100% - 72ch)); text-wrap: pretty; }
     }
@@ -462,6 +475,11 @@
     .model-capability-info.multimodal { color: var(--success); }
     .model-capability-info.warn { color: var(--warn); }
     .model-capability-info.error { color: var(--danger); font-weight: 600; }
+    /* "Other Model" field: its own row under the dropdown; in the cloud fields the note about the typed model moves below it */
+    input.other-model-input { margin-top: 8px; }
+    .field:has(> .model-capability-info + .other-model-input:not([hidden])) { display: flex; flex-direction: column; }
+    .field > .model-capability-info:has(+ .other-model-input:not([hidden])) { order: 1; }
+    .field:has(> .model-capability-info.warn) > .other-model-input:not([hidden]):not(:focus) { border-color: var(--warn-border); }
 
     /* Local helper downloads */
     .download-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 4px; }
@@ -510,6 +528,7 @@
     .tooltip .tooltip-text {
       position: fixed; left: var(--tt-x, 12px); top: var(--tt-y, 12px); z-index: 1200;
       width: max-content; max-width: min(340px, calc(100vw - 24px));
+      max-height: var(--tt-maxh, calc(100dvh - 24px)); overflow-y: auto; overscroll-behavior: contain;
       padding: 10px 12px; border-radius: var(--r-md);
       background: #101828; color: #f2f4f7; box-shadow: var(--shadow-pop);
       font-size: var(--text-sm); font-weight: 400; line-height: 1.5; text-align: left; white-space: normal; letter-spacing: 0;
@@ -523,7 +542,8 @@
       transition: opacity var(--dur-pop) var(--ease-out), transform var(--dur-pop) var(--ease-out), visibility 0s;
     }
     .tooltip[data-instant] .tooltip-text { transition-duration: 0s; }
-    .tooltip.is-open .tooltip-text { pointer-events: auto; }
+    /* Only a pinned bubble, or one holding a link, takes the pointer: a hover bubble must not cover the next "?" */
+    .tooltip.is-open[data-pinned] .tooltip-text, .tooltip.is-open .tooltip-text:has(a[href]) { pointer-events: auto; }
     .tooltip-text a { color: #b9cbf5; }
     /* The sedg-ui script wraps a label's last word and its "?" in .tt-glue so the "?" never wraps onto a line of its own */
     .tt-glue { white-space: nowrap; }
@@ -585,7 +605,7 @@
     .add-question-wrap button:active:not(:disabled) { transform: scale(0.99); }
 
     /* Scale label editor */
-    .scale-horizontal { display: flex; gap: 8px; overflow-x: auto; margin-top: 14px; padding: 2px 2px 8px; scrollbar-width: thin; }
+    .scale-horizontal { display: flex; gap: 8px; overflow-x: auto; margin-top: 14px; margin-inline: -2px; padding: 2px 2px 8px; scrollbar-width: thin; }   /* 2px focus-ring room, pulled back so the fields line up with those above */
     .scale-col { display: flex; flex-direction: column; align-items: center; flex: 1 0 112px; min-width: 112px; }
     .scale-gap { flex: 0 0 auto; min-width: 32px; justify-content: center; color: var(--text-4); font-size: 1.125rem; padding-top: 20px; }
     .scale-code {
@@ -593,6 +613,14 @@
       background: var(--accent-soft); color: var(--accent-text); font-size: 0.75rem; font-weight: 650; font-variant-numeric: tabular-nums;
     }
     input.scale-label-input { min-height: 36px; padding: 7px 8px; font-size: var(--text-sm); text-align: left; }   /* the start of a long label stays visible */
+    /* Discrete scales from 601px: a wrapping grid of code + field rows that reads in code order, so long labels show in full
+       (continuous scales, two endpoints and a gap, keep the row) */
+    @media (min-width: 601px) {
+      .scale-horizontal:not(:has(.scale-gap)) { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 8px 12px; overflow-x: visible; }
+      .scale-horizontal:not(:has(.scale-gap)) .scale-col { flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
+      .scale-horizontal:not(:has(.scale-gap)) .scale-code { flex: none; margin-bottom: 0; min-width: 3.4em; }
+      .scale-horizontal:not(:has(.scale-gap)) input.scale-label-input { flex: 1; min-width: 0; }
+    }
     .scale-hint { font-size: var(--text-xs); color: var(--text-3); margin-top: 2px; }
 
     /* Media (images, audio, video) */
@@ -625,14 +653,15 @@
 
     /* Step 6: run */
     .input-estimate-box {
-      display: block; position: relative; padding: 14px 16px 14px 56px;
+      display: block; position: relative; padding: 16px 18px;
       background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-lg);
-      font-size: var(--text-md); line-height: 1.6; color: var(--text-2);
+      font-size: var(--text-md); line-height: 1.6; color: var(--text); font-weight: 500;
       scroll-margin-top: 84px; /* added to html scroll-padding-top: lands header + 100px below the top */
     }
     .input-estimate-box::before {
-      /* Same 28px status tile as the cost-estimate and status-card headers */
-      content: ""; position: absolute; left: 16px; top: 11px; width: 28px; height: 28px; border-radius: 8px;
+      /* Same 28px status tile as the cost-estimate and status-card headers, on the first line beside the label; the
+         lines below start flush at the card padding, like the cost card body */
+      content: ""; display: inline-block; vertical-align: middle; margin: -4px 10px 0 0; width: 28px; height: 28px; border-radius: 8px;
       background: var(--accent-soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%232346c4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6'/%3E%3C/svg%3E") center / 16px no-repeat;
     }
     .input-estimate-box strong { font-size: var(--text-base); color: var(--text); font-variant-numeric: tabular-nums; }
@@ -643,9 +672,10 @@
     .est-status { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; font-size: var(--text-md); }
     .est-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-4); transform: translateY(-1px); }
     .est-status.est-ok::before, .est-status.est-warn::before { display: none; }
+    .est-meta, .est-status.est-muted { font-weight: 400; }
     .muted { color: var(--text-3); }
 
-    .cost-estimate-panel { margin-top: 12px; padding: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); color: var(--text-2); }
+    .cost-estimate-panel { container-type: inline-size; margin-top: 12px; padding: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); color: var(--text-2); }
     .cost-estimate-title { display: flex; align-items: center; gap: 10px; font-weight: 650; color: var(--text); font-size: var(--text-base); }
     .cost-estimate-title .icon { width: 28px; height: 28px; padding: 6px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-text); }
     .cost-estimate-intro { margin: 4px 0 16px; font-size: var(--text-sm); color: var(--text-3); max-width: 560px; }
@@ -653,6 +683,12 @@
     .cost-factors { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); gap: 12px; margin-bottom: 16px; }
     .cost-factors label { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; margin: 0; font-size: var(--text-sm); font-weight: 500; color: var(--text-3); }
     .cost-factors input { min-height: 36px; padding: 7px 10px; font-size: var(--text-md); }
+    /* Tablet widths: 3 + 2 instead of 4 + 1; phones: two columns, a lone last field spans the row */
+    @container (max-width: 46rem) { .cost-factors { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @container (max-width: 26rem) {
+      .cost-factors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .cost-factors > label:last-child:nth-child(odd of :not([hidden])) { grid-column: 1 / -1; }   /* counts shown fields only (Audio input rate is often hidden) */
+    }
     .cost-source { margin: -6px 0 14px; font-size: var(--text-sm); color: var(--text-3); }
     .cost-source:empty { display: none; }
     .cost-source.missing { color: var(--warn); }
@@ -665,8 +701,9 @@
     .cost-breakdown td:last-child { padding-right: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text); font-weight: 550; }
     .cost-total { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; font-size: var(--text-lg); font-weight: 650; color: var(--text); letter-spacing: -0.01em; }
     /* No amount yet (a rate or the study size is missing): the line is a prompt, not a figure */
-    .cost-total.is-pending { font-size: var(--text-md); font-weight: 550; color: var(--warn); letter-spacing: 0; }
-    .cost-factors input.is-missing { border-color: var(--warn-solid); }
+    .cost-total.is-pending { display: block; font-size: var(--text-md); font-weight: 550; color: var(--warn); letter-spacing: 0; }
+    /* A missing rate: a darker warm border (AA for a control boundary) plus a soft halo; focus (excluded here) keeps the accent ring */
+    .cost-factors input[type="number"].is-missing:not(:focus) { border-color: var(--warn); box-shadow: 0 0 0 3px rgba(247, 144, 9, 0.18); }
     .cost-note { margin-top: 6px; font-size: var(--text-sm); line-height: 1.55; color: var(--text-3); }
     .cost-note.caching { color: #05603a; background: var(--success-bg); border: 1px solid var(--success-border); border-radius: var(--r-sm); padding: 8px 10px; }
     .cost-reset { margin-top: 14px; }
@@ -679,10 +716,32 @@
     .run-outcome { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; font-size: var(--text-sm); line-height: 1.5; color: var(--text-3); }
     .run-outcome .icon { flex: none; margin-top: 1px; color: var(--text-4); }
     .action-primary { margin-left: auto; }
-    /* Once a run has finished, its Download Responses is the next step: Generate Responses steps down to a secondary button */
-    #secRun:has(#previewArea .preview-box.is-success) .action-primary { background: var(--surface); color: var(--text-2); border-color: var(--border-strong); box-shadow: var(--shadow-xs); }
+    /* Narrow run panel (phones, tablets, or the help chat open beside it): the three secondary actions form a 2-column
+       grid and Generate Responses spans the full width below them, in DOM (and tab) order. The query reads the bar's own
+       width, in rem, so it also holds with a larger browser text size. */
+    .action-buttons { container: sedgrun / inline-size; }
+    @container sedgrun (max-width: 50rem) {
+      .action-secondary { flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .action-secondary button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+      .action-primary { flex: 1 1 100%; margin-left: 0; width: 100%; }
+      .action-primary:active:not(:disabled), .action-secondary button:last-child:nth-child(odd):active:not(:disabled) { transform: scale(0.985); }
+    }
+    /* Phone-width run panel: one secondary action per row, so each label stays on one line */
+    @container sedgrun (max-width: 26rem) {
+      .action-secondary { grid-template-columns: minmax(0, 1fr); }
+      .action-secondary button:last-child:nth-child(odd) { grid-column: auto; }
+    }
+    /* A label that still wraps (large text sizes) sits next to its icon */
+    .action-primary, .cost-reset { text-align: left; }
+    /* Once a run has finished (a success card, or any card whose next step is a primary download: Download Responses,
+       or the finished responses after a partial failure or a stop), Generate Responses steps down to a secondary button */
+    #secRun:has(#previewArea :is(.preview-box.is-success, .preview-box .btn-primary)) .action-primary {
+      background: var(--surface); color: var(--text-2); border-color: var(--border-strong); box-shadow: var(--shadow-xs);
+      /* and drops btn-lg to the size of the secondary buttons beside it (the base button metrics; button { font: inherit } sets the type) */
+      min-height: 38px; padding: 8px 14px; font: inherit; border-radius: var(--r-sm);
+    }
     @media (hover: hover) and (pointer: fine) {
-      #secRun:has(#previewArea .preview-box.is-success) .action-primary:hover:not(:disabled) { background: var(--surface-3); color: var(--text); border-color: var(--border-strong); }
+      #secRun:has(#previewArea :is(.preview-box.is-success, .preview-box .btn-primary)) .action-primary:hover:not(:disabled) { background: var(--surface-3); color: var(--text); border-color: var(--border-strong); }
     }
 
     /* Status card system (preview, progress, complete, stopped, failed) */
@@ -706,8 +765,10 @@
     .preview-box.is-success { border-color: var(--success-border); --status-bg: var(--success-bg); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23067647' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E"); }
     .preview-box.is-warn { border-color: var(--warn-border); --status-bg: var(--warn-bg); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='%23b54708'%3E%3Crect x='7' y='7' width='10' height='10' rx='2'/%3E%3C/svg%3E"); }
     .preview-box.is-error { border-color: var(--danger-border); --status-bg: var(--danger-bg); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23b42318' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5v5.5M12 16.5h.01'/%3E%3C/svg%3E"); }
-    /* A completion card that reports failed responses must not read as a success */
-    .preview-box.is-success:has(> p.is-error) { border-color: var(--warn-border); --status-bg: var(--warn-bg); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='%23b54708'%3E%3Crect x='7' y='7' width='10' height='10' rx='2'/%3E%3C/svg%3E"); }
+    /* A completion card that reports failed responses is a warning (triangle), not a stop (square) or a success */
+    .preview-box.is-warn:has(> p.is-error) { --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23b54708' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3.5 2.5 20h19L12 3.5z'/%3E%3Cpath d='M12 10v4.5M12 17.5h.01'/%3E%3C/svg%3E"); }
+    /* ...and so does a local run whose file download failed (the app script paints #dlStatusMsg in the danger red) */
+    .preview-box.is-success:is(:has(> p.is-error), :has(> #dlStatusMsg[style*="180, 35, 24"])) { border-color: var(--warn-border); --status-bg: var(--warn-bg); --status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23b54708' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3.5 2.5 20h19L12 3.5z'/%3E%3Cpath d='M12 10v4.5M12 17.5h.01'/%3E%3C/svg%3E"); }
     /* One text size for every summary line inside a status card */
     .preview-box > p, .preview-box > .meta-note, .preview-box > .status-line, .preview-box .progress-text { font-size: var(--text-md); line-height: 1.55; }
     .preview-box button { margin-top: 14px; }
@@ -719,16 +780,20 @@
     .meta-note.is-warn { color: var(--warn); }
     .status-line.is-error, p.is-error { color: var(--danger); }
     .log-pre {
-      margin: 12px 0 0; padding: 12px 14px; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-all;
+      margin: 12px 0 0; padding: 12px 14px; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere;
       background: #101828; color: #a6f4c5; font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.55; border-radius: var(--r-md);
     }
     .log-pre.is-error { color: #fda29b; }
 
     .generation-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-    .stop-generation-btn { flex: none; color: var(--danger); border-color: var(--danger-border); background: var(--surface); }
+    .stop-generation-btn { min-width: 148px; justify-content: center; flex: none; color: var(--danger); border-color: var(--danger-border); background: var(--surface); }
+    /* Icon drawn in CSS: stopGeneration() / stopCloudGeneration() rewrite the label to "Stopping…", which would drop an inline <svg> */
+    .stop-generation-btn::before { content: ""; width: 16px; height: 16px; flex: none; background-color: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3.5' y='3.5' width='9' height='9' rx='1.5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3.5' y='3.5' width='9' height='9' rx='1.5'/%3E%3C/svg%3E") center / contain no-repeat; }
+    /* "Stopping…" is the only sign the request was received: keep it readable instead of the generic 50% fade */
+    .stop-generation-btn:disabled { opacity: 1; color: var(--text-3); background: var(--surface-2); border-color: var(--border); }
     @media (hover: hover) and (pointer: fine) { .stop-generation-btn:hover:not(:disabled) { background: var(--danger-bg); border-color: #fda29b; color: #912018; } }
     .progress-container { position: relative; margin-top: 16px; height: 8px; border-radius: var(--r-full); background: var(--surface-3); overflow: hidden; box-shadow: inset 0 0 0 1px rgba(16, 24, 40, 0.04); }
-    .progress-bar { position: relative; height: 100%; width: 0%; background: var(--accent); border-radius: inherit; overflow: hidden; }
+    .progress-bar { position: relative; height: 100%; width: 0%; background: var(--accent); border-radius: inherit; overflow: hidden; transition: width 300ms var(--ease-out); }
     .progress-bar::after {
       content: ""; position: absolute; inset: 0;
       background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
@@ -738,6 +803,9 @@
     .progress-text { margin-top: 10px; font-size: var(--text-md); font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
     .generation-issue { margin-top: 14px; padding: 10px 12px; background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: var(--r-md); text-align: left; }
     .generation-issue-title { font-size: var(--text-md); font-weight: 600; color: #93370d; margin-bottom: 4px; }
+    /* Resolved (provider recovered): the earlier message stays readable as history, in a neutral box */
+    .generation-issue[data-resolved="1"] { background: var(--surface-2); border-color: var(--border); }
+    .generation-issue[data-resolved="1"] .generation-issue-title { color: var(--success); }
     .generation-issue-meta { font-size: var(--text-xs); color: var(--text-3); margin-bottom: 6px; }
 
     /* Error help + recovery */
@@ -750,6 +818,8 @@
       color: #7a271a; font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.55;
     }
     .error-help button { min-height: 34px; padding: 6px 12px; font-size: var(--text-sm); }
+    /* Wide enough for 'Copied ✓' (85px at 13px Inter), so the buttons beside it stay put while the label swaps */
+    .error-help .copy-btn { min-width: 6.625em; justify-content: center; text-align: center; }
     .error-help-hint { font-size: var(--text-xs); color: var(--text-3); line-height: 1.5; }
     .run-recovery { margin: 0 0 16px; padding: 14px 16px; background: var(--info-bg); border: 1px solid var(--info-border); border-radius: var(--r-lg); color: var(--info); font-size: var(--text-md); }
     .run-recovery-item { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--accent-border); color: var(--text-2); }
@@ -765,6 +835,8 @@
     .table-scroll { margin-top: 12px; overflow-x: auto; }
     /* Both scrollers take keyboard focus (tabindex in the templates). The edge fade would mask the ring, so it is
        dropped while the ring shows */
+    /* Long logs and provider messages scroll inside a fixed height, so they take keyboard focus too (tabindex in the templates) */
+    .log-pre:focus-visible, .error-help-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .preview-output-wrap:focus-visible, .table-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); -webkit-mask-image: none; mask-image: none; }
     .preview-output-table {
       width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); background: var(--surface);
@@ -781,7 +853,8 @@
     .preview-output-wrap .preview-output-table td { min-width: 110px; max-width: 340px; }
     .preview-output-wrap .preview-output-table th { top: 0; }
     /* Analysis tables (bias, human vs. synthetic): fit the panel; headers may wrap; figures align */
-    .table-scroll .preview-output-table th { white-space: normal; }
+    .table-scroll .preview-output-table th { white-space: normal; min-width: 5.5em; }
+    .table-scroll .preview-output-table th:last-child { min-width: 8.5em; }   /* 'Mean diff (synth − human)' wraps to two lines, not one word a line */
     .table-scroll .preview-output-table td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
     td.flag-cell { color: var(--danger); font-weight: 600; }
     td.flag-none { color: var(--text-4); }
@@ -790,8 +863,15 @@
 
     /* Analysis */
     #biasDiagnosticsBox > .preview-title, #humanCompareBox > .preview-title { font-size: var(--text-base); }
+    /* A comparison that cannot run (no shared question columns, parser unavailable, unreadable file): a warning note, like .generation-issue */
+    #humanCompareBox > p {
+      margin: 12px 0 0; padding: 10px 12px; font-size: var(--text-sm); line-height: 1.5; border-radius: var(--r-md);
+      background: var(--warn-bg); border: 1px solid var(--warn-border); color: var(--warn);
+    }
     .compare-block { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border); }
     .compare-block .note { margin: 0 0 12px; }
+    /* No diagnostics (every response failed): no divider above the comparison note */
+    #biasDiagnosticsBox:empty + .compare-block { margin-top: 0; padding-top: 0; border-top: 0; }
 
     /* Community */
     .community-header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -833,6 +913,12 @@
     .topic-thread { border-top: 1px solid var(--border); padding: 10px 14px 12px; }
     .topic-thread .giscus { min-height: 120px; }
     .topic-empty { color: var(--text-3); font-size: var(--text-sm); padding: 8px 2px; }
+    .topic-empty.is-warn { padding: 10px 12px; color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: var(--r-md); }
+    /* Loading line holds roughly the loaded list's height (the starter topics, the current citing papers), kept a little
+       short of it, so the tab content below does not jump when the data arrives seconds later */
+    .topic-empty.is-loading { display: flex; align-items: flex-start; }
+    #topicList .topic-empty.is-loading { min-height: 210px; }
+    #researchList .topic-empty.is-loading { min-height: 140px; }
     .research-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 12px 14px; }
     .research-item a.research-title { font-weight: 600; color: var(--text); text-decoration: none; }
     @media (hover: hover) and (pointer: fine) { .research-item a.research-title:hover { color: var(--accent-text); text-decoration: underline; } }
@@ -879,7 +965,7 @@
       .modal .modal-content { opacity: 0; transform: translateY(8px) scale(0.98); }
     }
     .modal-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 14px 22px; border-bottom: 1px solid var(--border); }
-    .modal-header h2 { font-size: var(--text-lg); font-weight: 650; display: flex; align-items: center; gap: 10px; }
+    .modal-header h2 { font-size: var(--text-lg); font-weight: 650; letter-spacing: -0.012em; display: flex; align-items: center; gap: 10px; }
     .modal-header h2 .icon { color: var(--text-4); }
     .close { width: 36px; height: 36px; min-height: 36px; padding: 0; background: transparent; border: 0; box-shadow: none; color: var(--text-3); border-radius: var(--r-sm); }
     @media (hover: hover) and (pointer: fine) { .close:hover:not(:disabled) { background: var(--surface-3); color: var(--text); border: 0; } }
@@ -907,9 +993,9 @@
       width: 60px; height: 60px; min-height: 60px; padding: 0; border-radius: 50%;
       border: 3px solid #fff; background: var(--accent-soft-2); box-shadow: 0 6px 18px -4px rgba(16, 24, 40, 0.3), 0 0 0 1px rgba(16, 24, 40, 0.06);
       display: flex; align-items: center; justify-content: center; overflow: hidden;
-      transition: transform 200ms var(--ease-out);
+      transition: transform var(--dur-press) var(--ease-out);
     }
-    #sedgHelpButton:active { transform: scale(0.95); }
+    #sedgHelpButton:active { transform: scale(0.96); }
     @media (hover: hover) and (pointer: fine) { #sedgHelpButton:hover { background: var(--accent-soft-2); border-color: #fff; box-shadow: 0 8px 22px -4px rgba(16, 24, 40, 0.34), 0 0 0 1px rgba(16, 24, 40, 0.08); } }
     #sedgHelpButton:focus-visible, #sedgHelpBubble:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
     /* Horse mascot: a greeting nod, blink and ear twitch on arrival, twice, then it rests (no endless loop on an always-visible element) */
@@ -954,11 +1040,13 @@
     .sedg-help-msg code { background: rgba(16, 24, 40, 0.08); padding: 0 4px; border-radius: 4px; font-size: 0.75rem; }
     .sedg-help-msg.user code { background: rgba(255, 255, 255, 0.18); }
     #sedgHelpForm { flex-shrink: 0; display: flex; gap: 8px; align-items: flex-end; padding: 10px 12px; border-top: 1px solid var(--border); }
-    #sedgHelpInput { flex: 1; min-height: 42px; max-height: 120px; height: 42px; margin: 0; resize: none; padding: 10px 12px; font-size: var(--text-md); line-height: 1.4; }
+    #sedgHelpInput { flex: 1; min-height: 42px; max-height: 120px; field-sizing: content; overflow-y: auto; margin: 0; resize: none; padding: 10px 12px; font-size: var(--text-md); line-height: 1.4; }
     #sedgHelpForm button { height: 42px; min-height: 42px; padding: 0 16px; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
     @media (hover: hover) and (pointer: fine) { #sedgHelpForm button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
     #sedgHelpFooter { flex-shrink: 0; padding: 0 14px 10px; font-size: 0.71875rem; line-height: 1.45; color: var(--text-3); }
     @media (min-width: 1100px) { body.sedg-help-open { padding-right: 396px; } }
+    /* Grows with a pasted error up to 120px, then scrolls; browsers without field-sizing keep the one-line height */
+    @supports not (field-sizing: content) { #sedgHelpInput { height: 42px; } }
     @media (pointer: coarse) { #sedgHelpInput { font-size: max(16px, 1rem); } }
     #sedgHelpInput::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     /* Up to 1100px the content column leaves no free gutter, so the launcher docks into the app header
@@ -968,7 +1056,6 @@
       #sedgHelpBubble { display: none; }
       #sedgHelpButton { width: 44px; height: 44px; min-height: 44px; border-width: 2px; box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-xs); }
       #sedgHelpButton svg { width: 40px; height: 40px; }
-      #sedgHelpPanel { transform-origin: top right; }
     }
     @media (max-width: 600px) { #sedgHelpLauncher { top: 6px; } }
     /* Phones in landscape: the panel takes the full height, and the account block gives way to the conversation */
@@ -978,6 +1065,14 @@
         height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
       }
       #sedgHelpAccount { max-height: 30%; }
+    }
+    /* Phones in portrait: the panel takes the full height too, so the conversation keeps room under the account block */
+    @media (max-width: 600px) {
+      #sedgHelpPanel {
+        top: calc(12px + env(safe-area-inset-top)); bottom: calc(12px + env(safe-area-inset-bottom));
+        height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      }
+      #sedgHelpAccount { max-height: 40%; }
     }
 
     /* ---------- Responsive ---------- */
@@ -995,15 +1090,10 @@
       .question-inputs-row > div, .q-type, .cond-code, .cond-name { flex: 1 1 auto !important; width: 100%; }
       .q-scale-setup { flex-wrap: nowrap; }
       .condition-card, .question-card { padding: 14px; }
-      .action-buttons { flex-direction: column-reverse; align-items: stretch; }
-      .action-primary { margin-left: 0; width: 100%; }
-      .action-secondary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .action-secondary button:last-child:nth-child(odd) { grid-column: 1 / -1; }
-      .action-primary:active:not(:disabled), .action-secondary button:last-child:nth-child(odd):active:not(:disabled) { transform: scale(0.985); }
       .panel-head.has-actions { flex-wrap: wrap; }
       .panel-head.has-actions .panel-head-text { flex: 1 1 calc(100% - 44px); }
       .panel-head.has-actions .panel-head-actions { margin-left: 42px; }
-      .cost-estimate-panel { padding: 14px; } .note { padding: 10px 11px; }
+      .cost-estimate-panel, .input-estimate-box { padding: 14px; } .note { padding: 10px 11px; }
       .toggle-field { min-height: 56px; }
       .comment-reply { margin-left: 16px; }
       #sedgHelpPanel { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
@@ -1014,19 +1104,26 @@
       .question-actions button { background: var(--surface-2); border-color: var(--border); white-space: normal; }
       .preview-nav { flex-wrap: wrap; }
       .topic-card > button { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; }
+      #topicList .topic-empty.is-loading { min-height: 290px; }
       .topic-meta { text-align: left; }
     }
     @media (max-width: 600px) {
+      #topicList .topic-empty.is-loading { min-height: 360px; }
+      #researchList .topic-empty.is-loading { min-height: 240px; }
       /* Scale labels: one row per code with a full-width field, so labels like 'Strongly disagree' read in full */
-      .scale-horizontal { flex-direction: column; overflow-x: visible; }
+      .scale-horizontal { flex-direction: column; overflow-x: visible; margin-inline: 0; padding-inline: 0; }
       .scale-col { flex-direction: row; align-items: center; gap: 10px; flex: none; min-width: 0; }
-      .scale-col .scale-code { flex: none; margin-bottom: 0; }
+      .scale-col .scale-code { flex: none; margin-bottom: 0; min-width: 3.4em; }   /* one width for 1- to 3-character codes (9, 10, -10), so the fields line up */
       .scale-col input.scale-label-input { flex: 1; min-width: 0; text-align: left; }
       .scale-col.scale-gap { justify-content: center; padding-top: 0; min-height: 20px; }
       /* Diagnostics: the short columns shrink to their content and Stat wraps, so the Flag column stays on screen */
       #biasDiagnosticsBox .preview-output-table td, #biasDiagnosticsBox .preview-output-table th { min-width: 0; padding-right: 10px; }
       #biasDiagnosticsBox .preview-output-table td:last-child, #biasDiagnosticsBox .preview-output-table th:last-child { padding-right: 0; }
       #biasDiagnosticsBox .preview-output-table td:nth-child(4) { overflow-wrap: anywhere; }
+    }
+    @media (max-width: 600px) {
+      /* Wide preview cells never outgrow the visible scroller, so a long prompt reads line by line; the table still pans by column */
+      .preview-output-wrap .preview-output-table td { max-width: min(340px, calc(100vw - 120px)); }
     }
     @media (max-width: 380px) {
       .cost-breakdown td:first-child { white-space: normal; }
@@ -1044,6 +1141,15 @@
       #biasDiagnosticsBox .preview-output-table :is(td, th):nth-child(5) { grid-area: 1 / 3; }
     }
     @media (max-width: 420px) { .question-actions button svg { display: none; } }
+    @media (max-width: 400px) {
+      /* Preview: the counter takes its own line, Previous and Next share the row below it */
+      .preview-counter { order: -1; flex: 1 0 100%; text-align: left; }
+      /* Cost breakdown: label and amount share a line, the formula gets the full width below and wraps at spaces */
+      .cost-breakdown, .cost-breakdown tbody { display: block; }
+      .cost-breakdown tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; border-bottom: 1px solid var(--border); }
+      .cost-breakdown td { border-bottom: 0; }
+      .cost-breakdown td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; padding: 0 0 7px; }
+    }
     /* Phones and touch screens: every text field is at least 16px, so iOS does not zoom in on focus */
     @media (pointer: coarse), (max-width: 720px) {
       input[type="text"], input[type="number"], input[type="password"], input[type="email"], input[type="url"], input[type="search"], input:not([type]), select, textarea { font-size: max(16px, 1rem) !important; }
@@ -1054,9 +1160,16 @@
       #sedgHelpPanel header button, .callout-dismiss, .close { width: 44px; height: 44px; min-height: 44px; }
       .callout-dismiss { margin: -10px -8px -10px 0; }
       #sedgHelpPanel header > span:last-child { gap: 8px; }
-      .btn-sm, .sedg-nav-links a, .community-tabs button, .sedg-nav-menu-btn { min-height: 44px; }
+      .btn-sm, .sedg-nav-links a, .community-tabs button, .sedg-nav-menu-btn, .sedg-nav-menu button { min-height: 44px; }
       .cost-factors input, input.scale-label-input { min-height: 44px; }   /* match the other text fields */
       .sedg-nav-links, .community-tabs { gap: 8px; }
+      .duplicate-question-btn, .remove-question-btn { min-height: 44px; }
+      :where(button) { min-height: 44px; }   /* zero specificity: any button that sets its own size keeps it */
+      .question-actions { gap: 8px; }
+      #sedgHelpAccount input, #sedgHelpAccount select { min-height: 44px; }
+      #sedgHelpAccount button { min-height: 44px; padding-inline: 14px; font-size: var(--text-sm); }
+      #sedgHelpAccount .sedg-help-actions { gap: 8px; }
+      #sedgHelpForm button { height: 44px; min-height: 44px; }   /* match the 44px composer beside it */
     }
     @media (pointer: coarse) and (max-width: 600px) { :root { --header-h: 112px; } }   /* the phone step row grows with the 44px links */
 
@@ -1069,6 +1182,8 @@
       .sedg-nav { position: static; }
     }
     @media (max-height: 480px) and (max-width: 1100px) { #sedgHelpLauncher { position: absolute; } }
+    /* Just above the docking breakpoint the greeting bubble would sit over the right column's number steppers */
+    @media (max-width: 1179px) { #sedgHelpBubble { display: none; } }
 
     @media (forced-colors: active) {
       input.switch { forced-color-adjust: none; background: Canvas; border: 1px solid CanvasText; }
@@ -1076,6 +1191,7 @@
       input.switch:checked { background: Highlight; border-color: Highlight; }
       input.switch:checked::before { background: HighlightText; }
       input.switch:focus-visible { outline-color: Highlight; }
+      input:focus, textarea:focus, select:focus { outline-color: Highlight; }
       .community-tabs button[aria-selected="true"], .sedg-nav-links a[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
       .progress-container { border: 1px solid CanvasText; }
       .progress-bar { forced-color-adjust: none; background: Highlight; }
@@ -1085,11 +1201,10 @@
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
       .sedg-horse-head, .sedg-horse-eyes, .sedg-horse-ear-left, .progress-bar::after { animation: none; }
-      :where(button), .option-card, .download-card, #sedgHelpButton { transition: none; }
+      :where(button), .option-card, .download-card, #sedgHelpButton, .progress-bar { transition: none; }
       :where(button:active:not(:disabled)), .option-card:active:not(:has(.tooltip:active, .tooltip.is-open)), .download-card:active, #sedgHelpButton:active,
       .add-question-wrap button:active:not(:disabled), .action-primary:active:not(:disabled), .action-secondary button:last-child:nth-child(odd):active:not(:disabled) { transform: none; }
       .tooltip.is-loading { animation: none; --sedg-fill: 65%; }
-      @media (hover: hover) and (pointer: fine) { #sedgHelpButton:hover { transform: none; } }
       .tooltip .tooltip-text, .tooltip.is-open .tooltip-text { transform: none; }
       .sedg-nav-menu, .panel-sub, .modal-content, #sedgHelpPanel { transition-property: opacity; }
       @starting-style {
@@ -1129,6 +1244,46 @@
       </div>
     </div>
   </nav>
+
+  <!-- Help chat launcher (face + "Hi there!"): placed after the nav so it follows Community in the Tab order (docked in the header at <=1100px); the panel is further down; logic in the sedg-help-chat script below -->
+  <div id="sedgHelpLauncher">
+    <div id="sedgHelpBubble" role="button" tabindex="0" aria-label="Open SEDG Helper" onclick="openSedgHelp()" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openSedgHelp(); }"><span id="sedgHelpBubbleText">Hi there!</span></div>
+    <button id="sedgHelpButton" type="button" onclick="openSedgHelp()" aria-label="Open SEDG Helper chat">
+      <!-- Horse mascot -->
+      <svg width="54" height="54" viewBox="5 2 50 50" aria-hidden="true">
+        <g class="sedg-horse-head">
+          <!-- ears -->
+          <g class="sedg-horse-ear-left">
+            <path d="M19 19 L16 5 L26 14 Z" fill="#9a5b2e"/>
+            <path d="M19.5 16.5 L18 9 L23.5 14 Z" fill="#f5b7a8"/>
+          </g>
+          <path d="M41 19 L44 5 L34 14 Z" fill="#9a5b2e"/>
+          <path d="M40.5 16.5 L42 9 L36.5 14 Z" fill="#f5b7a8"/>
+          <!-- mane -->
+          <path d="M23 13 Q30 3 37 13 Q34 9 30 11 Q26 9 23 13 Z" fill="#5b3415"/>
+          <!-- head -->
+          <ellipse cx="30" cy="30" rx="14" ry="17" fill="#b9773f"/>
+          <!-- white blaze -->
+          <path d="M28 15 Q30 13 32 15 L31 30 Q30 32 29 30 Z" fill="#fff4e6"/>
+          <!-- muzzle -->
+          <ellipse cx="30" cy="41" rx="11" ry="8" fill="#ecc9a3"/>
+          <ellipse cx="25.5" cy="40" rx="1.6" ry="2.2" fill="#6b3a17"/>
+          <ellipse cx="34.5" cy="40" rx="1.6" ry="2.2" fill="#6b3a17"/>
+          <path d="M26 45.5 Q30 48.5 34 45.5" fill="none" stroke="#6b3a17" stroke-width="1.6" stroke-linecap="round"/>
+          <!-- cheeks -->
+          <circle cx="19.5" cy="35" r="2.6" fill="#f59e9e" opacity="0.6"/>
+          <circle cx="40.5" cy="35" r="2.6" fill="#f59e9e" opacity="0.6"/>
+          <!-- eyes -->
+          <g class="sedg-horse-eyes">
+            <circle cx="23" cy="27" r="3" fill="#1e293b"/>
+            <circle cx="37" cy="27" r="3" fill="#1e293b"/>
+            <circle cx="24" cy="26" r="1" fill="#fff"/>
+            <circle cx="38" cy="26" r="1" fill="#fff"/>
+          </g>
+        </g>
+      </svg>
+    </button>
+  </div>
 
   <main class="container" id="main" tabindex="-1">
     <header class="page-head">
@@ -1206,7 +1361,7 @@
         <span class="step-num is-sub" aria-hidden="true">1.1</span>
         <div class="panel-head-text">
           <span class="panel-kicker">Step 1 · Local machine</span>
-          <h2>Local model</h2>
+          <h3>Local model</h3>
           <span class="panel-eyebrow">OPEN LLM SYNTHETIC EXPERIMENTAL DATA GENERATOR (OLSEDG)</span>
         </div>
       </div>
@@ -1292,7 +1447,7 @@
             <button type="button" onclick="checkSetup()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-3.1-6.3"/><path d="M20 5v5h-5"/></svg>Validate Setup</button>
           </div>
 
-          <div id="helperStatus" class="note"></div>
+          <div id="helperStatus" class="note" role="status"></div>
         </div>
       </div>
     </section>
@@ -1303,8 +1458,8 @@
         <span class="step-num is-sub" aria-hidden="true">1.1</span>
         <div class="panel-head-text">
           <span class="panel-kicker">Step 1 · Cloud provider</span>
-          <h2>Run LLM using a Cloud Provider</h2>
-          <p class="panel-desc">SEDG does not save your API key. It is sent from this browser only to the provider you select.</p>
+          <h3>Run LLM using a Cloud Provider</h3>
+          <p class="panel-desc">SEDG does not save the API key you enter here. It is sent from this browser only to the provider you select.</p>
         </div>
       </div>
       <div class="panel-body field-stack">
@@ -1523,6 +1678,31 @@
           </div>
 
           <div class="field">
+            <label for="temperature">Response Randomness / Temperature:
+              <span class="tooltip">?
+                <span class="tooltip-text">
+                  Note: If the total sample size is larger than the number of input personas, personas will be selected with replacement until the required sample size is reached. Setting temperature above 0 can help reduce repeated responses.
+                  <br><br>
+                  For Open LLMs, most local models support a temperature range of 0.0–2.0; however, 0.0–1.0 is recommended for behavioral simulations. For OpenAI reasoning models, such as GPT-5.5, GPT-5.4, and GPT-5.4 mini, temperature must be set to 1. Other models listed here support the full temperature range.
+                </span>
+              </span>
+            </label>
+            <input type="number" id="temperature" min="0" max="2" step="0.1" value="0" inputmode="decimal">
+            <div id="temperatureNote" class="model-capability-info" hidden></div>
+          </div>
+
+          <div class="field">
+            <label for="seedInput">Random seed (optional):
+              <span class="tooltip">?
+                <span class="tooltip-text">
+                  Controls persona order and condition assignment so a run can be reproduced later. Leave blank to auto-generate one; the seed actually used will be filled in here after Preview or Generate.
+                </span>
+              </span>
+            </label>
+            <input type="number" id="seedInput" step="1" inputmode="numeric" placeholder="Leave blank for a random seed">
+          </div>
+
+          <div class="field">
             <label for="personaSelection">Select Persona Source:
               <span class="tooltip">?
                 <span class="tooltip-text">
@@ -1588,31 +1768,6 @@
               </span>
             </label>
             <input type="checkbox" id="personaCacheOptIn" name="personaCacheOptIn" class="switch" role="switch" checked onchange="syncInstructionPersonaOrder(); updateInputEstimate();">
-          </div>
-
-          <div class="field">
-            <label for="temperature">Response Randomness / Temperature:
-              <span class="tooltip">?
-                <span class="tooltip-text">
-                  Note: If the total sample size is larger than the number of input personas, personas will be selected with replacement until the required sample size is reached. Setting temperature above 0 can help reduce repeated responses.
-                  <br><br>
-                  For Open LLMs, most local models support a temperature range of 0.0–2.0; however, 0.0–1.0 is recommended for behavioral simulations. For OpenAI reasoning models, such as GPT-5.5, GPT-5.4, and GPT-5.4 mini, temperature must be set to 1. Other models listed here support the full temperature range.
-                </span>
-              </span>
-            </label>
-            <input type="number" id="temperature" min="0" max="2" step="0.1" value="0" inputmode="decimal">
-            <div id="temperatureNote" class="model-capability-info" hidden></div>
-          </div>
-
-          <div class="field">
-            <label for="seedInput">Random seed (optional):
-              <span class="tooltip">?
-                <span class="tooltip-text">
-                  Controls persona order and condition assignment so a run can be reproduced later. Leave blank to auto-generate one; the seed actually used will be filled in here after Preview or Generate.
-                </span>
-              </span>
-            </label>
-            <input type="number" id="seedInput" step="1" inputmode="numeric" placeholder="Leave blank for a random seed">
           </div>
         </div>
 
@@ -1709,8 +1864,8 @@ Important rules:
             Every value can be changed; the estimate updates as you type.
           </div>
 
-          <div class="cost-group-label">Token factors</div>
-          <div class="cost-factors">
+          <div class="cost-group-label" id="costFactorsLabel">Token factors</div>
+          <div class="cost-factors" role="group" aria-labelledby="costFactorsLabel">
             <label>Text: tokens per word
               <input type="number" id="costTokensPerWord" min="0" step="0.01" value="1.33" inputmode="decimal" oninput="onCostFactorInput()"></label>
             <label>Image: tokens per image
@@ -1723,8 +1878,8 @@ Important rules:
               <input type="number" id="costOutputTokens" min="0" step="1" value="200" inputmode="numeric" oninput="onCostFactorInput()"></label>
           </div>
 
-          <div class="cost-group-label">Rates (US$ per 1 million tokens)</div>
-          <div class="cost-factors">
+          <div class="cost-group-label" id="costRatesLabel">Rates (US$ per 1 million tokens)</div>
+          <div class="cost-factors" role="group" aria-labelledby="costRatesLabel">
             <label>Input (text, images, video)
               <input type="number" id="costRateIn" min="0" step="0.0001" placeholder="Enter rate" inputmode="decimal" oninput="onCostRateInput(this)"></label>
             <label id="costRateAudioWrap" hidden>Audio input
@@ -1803,8 +1958,8 @@ Important rules:
           <p class="community-intro">Found a problem or have a suggestion? Describe it below. It's sent to the SEDG administrator as a
             GitHub issue, and we'll look into it shortly.</p>
           <div class="community-form" id="issueForm">
-            <input type="text" id="issueTitle" maxlength="120" placeholder="Short title (e.g. Generation fails with images on Gemini)" aria-label="Issue title">
-            <textarea id="issueDescription" rows="5" maxlength="4000" placeholder="What happened? What did you expect? Steps to reproduce, if you can." aria-label="Issue description"></textarea>
+            <input type="text" id="issueTitle" maxlength="120" placeholder="Short title (e.g. Generation fails with images on Gemini)" aria-label="Issue title" aria-describedby="issueStatus">
+            <textarea id="issueDescription" rows="5" maxlength="4000" placeholder="What happened? What did you expect? Steps to reproduce, if you can." aria-label="Issue description" aria-describedby="issueStatus"></textarea>
             <label class="community-check"><input type="checkbox" id="issueIncludeDetails" checked>
               Add technical details (SEDG version, browser, selected model, error on screen). Never your API key or study content.</label>
             <div class="comment-input-actions">
@@ -1858,47 +2013,8 @@ Important rules:
     </div>
   </div>
 
-  <!-- Help chat: launcher (face + "Hi there!") and a non-blocking panel; logic in the sedg-help-chat script below -->
-  <div id="sedgHelpLauncher">
-    <div id="sedgHelpBubble" role="button" tabindex="0" aria-label="Open SEDG Helper" onclick="openSedgHelp()" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openSedgHelp(); }"><span id="sedgHelpBubbleText">Hi there!</span></div>
-    <button id="sedgHelpButton" type="button" onclick="openSedgHelp()" aria-label="Open SEDG Helper chat">
-      <!-- Horse mascot -->
-      <svg width="54" height="54" viewBox="5 2 50 50" aria-hidden="true">
-        <g class="sedg-horse-head">
-          <!-- ears -->
-          <g class="sedg-horse-ear-left">
-            <path d="M19 19 L16 5 L26 14 Z" fill="#9a5b2e"/>
-            <path d="M19.5 16.5 L18 9 L23.5 14 Z" fill="#f5b7a8"/>
-          </g>
-          <path d="M41 19 L44 5 L34 14 Z" fill="#9a5b2e"/>
-          <path d="M40.5 16.5 L42 9 L36.5 14 Z" fill="#f5b7a8"/>
-          <!-- mane -->
-          <path d="M23 13 Q30 3 37 13 Q34 9 30 11 Q26 9 23 13 Z" fill="#5b3415"/>
-          <!-- head -->
-          <ellipse cx="30" cy="30" rx="14" ry="17" fill="#b9773f"/>
-          <!-- white blaze -->
-          <path d="M28 15 Q30 13 32 15 L31 30 Q30 32 29 30 Z" fill="#fff4e6"/>
-          <!-- muzzle -->
-          <ellipse cx="30" cy="41" rx="11" ry="8" fill="#ecc9a3"/>
-          <ellipse cx="25.5" cy="40" rx="1.6" ry="2.2" fill="#6b3a17"/>
-          <ellipse cx="34.5" cy="40" rx="1.6" ry="2.2" fill="#6b3a17"/>
-          <path d="M26 45.5 Q30 48.5 34 45.5" fill="none" stroke="#6b3a17" stroke-width="1.6" stroke-linecap="round"/>
-          <!-- cheeks -->
-          <circle cx="19.5" cy="35" r="2.6" fill="#f59e9e" opacity="0.6"/>
-          <circle cx="40.5" cy="35" r="2.6" fill="#f59e9e" opacity="0.6"/>
-          <!-- eyes -->
-          <g class="sedg-horse-eyes">
-            <circle cx="23" cy="27" r="3" fill="#1e293b"/>
-            <circle cx="37" cy="27" r="3" fill="#1e293b"/>
-            <circle cx="24" cy="26" r="1" fill="#fff"/>
-            <circle cx="38" cy="26" r="1" fill="#fff"/>
-          </g>
-        </g>
-      </svg>
-    </button>
-  </div>
   <div id="sedgHelpPanel" role="dialog" aria-label="SEDG Helper" hidden>
-    <header>
+    <header role="none">
       <span class="sedg-help-title"><span class="sedg-help-avatar"><svg width="30" height="30" viewBox="5 2 50 50" aria-hidden="true">
         <g>
           <g>
@@ -2336,7 +2452,7 @@ Important rules:
                     <button class="comment-post-btn" type="button" onclick="submitComment('${item.id}')">Post</button>
                   </div>
                 </div>
-                <div id="reply-status-${item.id}" class="note" style="margin-top:4px;"></div>
+                <div id="reply-status-${item.id}" class="note" role="status" style="margin-top:4px;"></div>
               </div>
             </div>
             ${repliesHtml ? `<div class="replies-container">${repliesHtml}</div>` : ""}
@@ -2599,7 +2715,7 @@ Important rules:
       const container = document.getElementById("questionFields");
     
       const questionHtml = `
-        <div class="question-card" id="questionCard${questionCount}">
+        <div class="question-card" id="questionCard${questionCount}" role="group" aria-label="Question ${questionCount}">
           <div class="question-header">
             <label for="question${questionCount}">Question <span class="token">{Q${questionCount}}</span>:</label>
 
@@ -3650,7 +3766,7 @@ Important rules:
 
       for (let i = 1; i <= count; i++) {
         html += `
-          <div class="condition-card" id="conditionCard${i}">
+          <div class="condition-card" id="conditionCard${i}" role="group" aria-label="Condition ${i}">
             <div class="question-header">
               <label><span class="item-index" aria-hidden="true">${i}</span>Condition ${i}</label>
               <div class="question-actions">
@@ -5673,7 +5789,7 @@ Important rules:
       previewArea.innerHTML = `
         <div class="preview-box is-progress">
           <div class="preview-title">Preparing Generation…</div>
-          <pre id="genDebugLog" class="log-pre"></pre>
+          <pre id="genDebugLog" class="log-pre" tabindex="0" role="log" aria-label="Generation log"></pre>
         </div>
       `;
 
@@ -5827,7 +5943,7 @@ Important rules:
           <div class="preview-box is-progress">
             <div class="generation-header">
               <div class="preview-title">Response Generation In Progress</div>
-              <button type="button" id="stopGenerationBtn" class="stop-generation-btn btn-sm" onclick="stopGeneration()"><svg class="icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/></svg>Stop Generation</button>
+              <button type="button" id="stopGenerationBtn" class="stop-generation-btn btn-sm" onclick="stopGeneration()">Stop Generation</button>
             </div>
             <p class="status-warning-text">
               ⚠ Do not close this tab — it will stop generation early.
@@ -5850,7 +5966,7 @@ Important rules:
           <div class="preview-box is-error">
             <div class="preview-title">Generation Failed</div>
             <p>OLSEDG Helper is not running or could not connect to Ollama.</p>
-            <pre class="log-pre is-error">${logLines.join("\n")}</pre>
+            <pre class="log-pre is-error" tabindex="0" aria-label="Generation log">${logLines.join("\n")}</pre>
           </div>
         `;
       }
@@ -6730,7 +6846,7 @@ Important rules:
           ? "⏳ The provider is limiting requests (429: too many requests). SEDG waits 30 seconds and tries again automatically."
           : "⚠ A request failed. SEDG carries on with the other respondents; this one is marked \"error\" in the file."}</div>
         <div class="generation-issue-meta">Latest message from the provider, at ${escapeHTML(time)}${_liveIssueCount > 1 ? ` (${_liveIssueCount} so far in this run)` : ""}:</div>
-        <pre class="error-help-text">${escapeHTML(text)}</pre>`;
+        <pre class="error-help-text" tabindex="0" role="region" aria-label="Provider message">${escapeHTML(text)}</pre>`;
       box.dataset.resolved = "";
       box.hidden = false;
     }
@@ -7155,8 +7271,8 @@ Important rules:
       return `
         <div class="error-help">
           <div class="error-help-label">${escapeHTML(label)}</div>
-          <pre class="error-help-text">${escapeHTML(_errorHelpMessages[id])}</pre>
-          <button type="button" class="secondary" onclick="copyErrorHelp('${id}', this)">Copy</button>
+          <pre class="error-help-text" tabindex="0" role="region" aria-label="${escapeHTML(label)}">${escapeHTML(_errorHelpMessages[id])}</pre>
+          <button type="button" class="secondary copy-btn" onclick="copyErrorHelp('${id}', this)">Copy</button>
           <button type="button" class="secondary" onclick="askHelperAboutError('${id}')">Ask SEDG Helper</button>
           <button type="button" class="secondary" onclick="reportErrorAsIssue('${id}')">Raise an issue</button>
           <div class="error-help-hint">"Ask SEDG Helper" pastes this error into the chat; "Raise an issue" pastes it into the issue form.
@@ -7351,7 +7467,7 @@ Important rules:
           <div class="run-recovery-item">
             ${escapeHTML(run.context?.studyName || "Untitled study")} · ${escapeHTML(run.context?.model || "model")} ·
             started ${escapeHTML(when(run.startedAt))} · <b>${(run.saved || 0).toLocaleString()} of ${(run.total || 0).toLocaleString()}</b> responses saved${run.downloaded ? " · downloaded ✓" : ""}<br>
-            <button type="button" onclick="downloadSavedRun('${run.runId}', this)">Download saved responses</button>
+            <button type="button" onclick="downloadSavedRun('${run.runId}', this)"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download saved responses</button>
             <button type="button" class="secondary" onclick="discardSavedRun('${run.runId}')">Discard</button>
           </div>`).join("")
         + `<div class="run-recovery-note">Saved runs are removed automatically after 7 days. On a shared computer, discard them after downloading.</div>`;
@@ -7522,7 +7638,7 @@ Important rules:
         <div class="preview-box is-progress">
           <div class="generation-header">
             <div class="preview-title">Generating Synthetic Responses...</div>
-            <button type="button" id="cloudStopBtn" class="stop-generation-btn btn-sm" onclick="stopCloudGeneration()"><svg class="icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/></svg>Stop generation</button>
+            <button type="button" id="cloudStopBtn" class="stop-generation-btn btn-sm" onclick="stopCloudGeneration()">Stop generation</button>
           </div>
           <p>
             Each prompt is sent to ${escapeHTML(modelName)} as an independent conversation.
@@ -7588,8 +7704,8 @@ Important rules:
         cloudGenerationReasoning = reasoningEffortSummary();
         const partialHtml = finished.length
           ? `<p><strong>${finished.length} of ${totalSamples}</strong> responses finished before the error. They are also saved in this browser.</p>
-             <p id="cloudDownloadStatus" class="status-line"></p>
-             <button type="button" class="btn-primary" onclick="downloadCloudGenerationResults()">Download the ${finished.length} finished responses</button>`
+             <p id="cloudDownloadStatus" class="status-line" role="status"></p>
+             <button type="button" class="btn-primary" onclick="downloadCloudGenerationResults()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download the ${finished.length} finished responses</button>`
           : `<p>No responses had finished before the error.</p>`;
         showCloudGenerationError(error.message || String(error), true, partialHtml);
         return;
@@ -7618,8 +7734,8 @@ Important rules:
             <div class="preview-title">Generation Stopped</div>
             <p>You stopped the run. <strong>${finished.length} of ${totalSamples}</strong> responses had finished${finished.length ? " and are downloaded below" : ""}.
               Requests that were already on their way are not included.</p>
-            <p id="cloudDownloadStatus" class="status-line"></p>
-            ${finished.length ? `<button type="button" class="btn-primary" onclick="downloadCloudGenerationResults()">Download Responses</button>` : ""}
+            <p id="cloudDownloadStatus" class="status-line" role="status"></p>
+            ${finished.length ? `<button type="button" class="btn-primary" onclick="downloadCloudGenerationResults()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download Responses</button>` : ""}
           </div>
         `;
         if (finished.length) {
@@ -7673,7 +7789,7 @@ Important rules:
           <p><strong>Total responses generated:</strong> ${totalSamples}</p>
           ${reasoningNote}
           ${failedHtml}
-          <p id="cloudDownloadStatus" class="status-line"></p>
+          <p id="cloudDownloadStatus" class="status-line" role="status"></p>
           <button type="button" class="btn-primary" onclick="downloadCloudGenerationResults()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download Responses</button>
         </div>
       `;
@@ -7824,7 +7940,7 @@ Important rules:
       const list = document.getElementById("topicList");
       const notice = document.getElementById("conversationNotice");
       if (!list) return;
-      list.innerHTML = `<div class="topic-empty">Loading topics…</div>`;
+      list.innerHTML = `<div class="topic-empty is-loading">Loading topics…</div>`;
       const synced = await fetchSyncedTopics();
       // Starter topics first (in order), then other topics, newest first
       const byTitle = new Map(synced.map(t => [t.title, t]));
@@ -7969,7 +8085,7 @@ Important rules:
     async function loadResearch() {
       const list = document.getElementById("researchList");
       if (!list) return;
-      list.innerHTML = `<div class="topic-empty">Looking up papers…</div>`;
+      list.innerHTML = `<div class="topic-empty is-loading">Looking up papers…</div>`;
       try {
         // Papers that formally cite the SEDG paper, plus papers that mention the SEDG website
         const [citing, mentioning] = await Promise.all([
@@ -7986,7 +8102,7 @@ Important rules:
         _researchPage = 0;
         renderResearch();
       } catch (_) {
-        list.innerHTML = `<div class="topic-empty">Couldn't reach OpenAlex right now. Please try again later.</div>`;
+        list.innerHTML = `<div class="topic-empty is-warn">Couldn't reach OpenAlex right now. Please try again later.</div>`;
         document.getElementById("researchPager").hidden = true;
       }
     }
@@ -8581,6 +8697,24 @@ When the diagnostics below show an error, explain the likely cause first, then t
     var finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
     var now = function () { return performance.now(); };
 
+    // ── Reduced motion: the app's own jumps (step links, Community, comments, new cards) ask for smooth scrolling in
+    //    script, which CSS scroll-behavior cannot override. Under prefers-reduced-motion they jump instead. Read on every
+    //    call so a change of the setting mid-session applies; boolean and number arguments pass through unchanged. ──
+    var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    function motionSafe(opts) {
+      if (!reducedMotion.matches || !opts || typeof opts !== "object" || opts.behavior !== "smooth") return opts;
+      return Object.assign({}, opts, { behavior: "auto" });
+    }
+    [[Element.prototype, "scrollIntoView"], [Element.prototype, "scrollTo"], [Element.prototype, "scrollBy"], [window, "scrollTo"], [window, "scrollBy"], [window, "scroll"]].forEach(function (pair) {
+      var target = pair[0], name = pair[1], original = target[name];
+      if (typeof original !== "function") return;
+      target[name] = function (first) {
+        var args = Array.prototype.slice.call(arguments);
+        if (args.length) args[0] = motionSafe(first);
+        return original.apply(this, args);
+      };
+    });
+
     // ── Tooltips ─────────────────────────────────────────────────────────────
     // "?" triggers open on hover (fine pointers, after a short delay), on keyboard focus and on tap. The bubble is
     // fixed to the viewport, clamped to its edges and follows its trigger when the page scrolls. Once one tooltip has
@@ -8664,14 +8798,22 @@ When the diagnostics below show an error, explain the likely cause first, then t
       var text = tip.querySelector(".tooltip-text");
       if (!text) return;
       var r = tip.getBoundingClientRect();
-      var w = text.offsetWidth, h = text.offsetHeight, gap = 8, margin = 12;
+      // Natural height, even while capped (scrollHeight: reading it keeps the bubble's own scroll position)
+      var w = text.offsetWidth, h = Math.max(text.offsetHeight, text.scrollHeight), gap = 8, margin = 12;
       var vw = document.documentElement.clientWidth, vh = window.innerHeight;
       var left = Math.min(Math.max(margin, r.left - 10), Math.max(margin, vw - w - margin));
-      var fitsAbove = r.top - gap - h >= margin, fitsBelow = r.bottom + gap + h <= vh - margin;
-      var below = fitsBelow || !fitsAbove;
+      var roomAbove = r.top - gap - margin, roomBelow = vh - margin - (r.bottom + gap);
+      var fitsAbove = h <= roomAbove, fitsBelow = h <= roomBelow;
+      // Neither side fits (short viewports, large text): use the roomier side and let the bubble scroll inside
+      var below = fitsBelow || (!fitsAbove && roomBelow >= roomAbove);
       if (keepSide && tip.dataset.side === "above" && fitsAbove) below = false;
       else if (keepSide && tip.dataset.side === "below" && fitsBelow) below = true;
       tip.dataset.side = below ? "below" : "above";
+      var room = below ? roomBelow : roomAbove;
+      if (h > room) { h = Math.max(0, Math.floor(room)); text.style.setProperty("--tt-maxh", h + "px"); }
+      else text.style.removeProperty("--tt-maxh");
+      // Only a bubble that is really capped and scrolls stays a focusable scroller; sub-pixel overflow is not a Tab stop
+      if (text.scrollHeight - text.clientHeight > 1) text.removeAttribute("tabindex"); else text.tabIndex = -1;
       var top = below ? r.bottom + gap : r.top - gap - h;
       var originX = Math.min(Math.max(0, r.left + r.width / 2 - left), w);
       text.style.setProperty("--tt-x", Math.round(left) + "px");
@@ -8719,8 +8861,8 @@ When the diagnostics below show an error, explain the likely cause first, then t
       var tip = e.target.closest && e.target.closest(".tooltip");
       if (!tip || (e.relatedTarget && tip.contains(e.relatedTarget))) return;
       clearTimeout(openTimer);
-      // A short grace period lets the pointer cross the gap into the bubble (to use a link in it)
-      if (openTip === tip && !tip.dataset.pinned && tip !== document.activeElement) closeTimer = setTimeout(function () { close(tip); }, CLOSE_DELAY);
+      // A short grace period lets the pointer cross the gap into the bubble (only bubbles with a link take the pointer)
+      if (openTip === tip && !tip.dataset.pinned && !tip.matches(":focus-visible")) closeTimer = setTimeout(function () { close(tip); }, CLOSE_DELAY);
     });
     document.addEventListener("focusin", function (e) {
       var tip = e.target.closest && e.target.closest(".tooltip");
@@ -8738,7 +8880,12 @@ When the diagnostics below show an error, explain the likely cause first, then t
       var tip = e.target.closest && e.target.closest(".tooltip");
       if (tip) {
         if (e.target.closest(".tooltip-text")) {
-          if (!e.target.closest("a[href]")) e.preventDefault();
+          if (e.target.closest("a[href]")) return;
+          e.preventDefault();
+          // A tap on an open bubble's text dismisses it, or opens the "?" that the bubble covers at that point
+          var under = (document.elementsFromPoint ? document.elementsFromPoint(e.clientX, e.clientY) : []).map(function (n) { return n.closest && n.closest(".tooltip"); }).find(function (t) { return t && t !== tip; });
+          if (under) { prepare(under); open(under, true); under.dataset.pinned = "1"; }
+          else close(tip);
           return;
         }
         e.preventDefault();
@@ -8765,8 +8912,11 @@ When the diagnostics below show an error, explain the likely cause first, then t
       var r = openTip.getBoundingClientRect();
       if (!openTip.getClientRects().length) { close(openTip); return; }
       // Off screen: a focused trigger is on its way into view (focus scrolling), so keep it; otherwise close
-      var off = r.bottom < 0 || r.top > window.innerHeight;
-      if (off && openTip !== document.activeElement && now() - openedAt > 600) { close(openTip); return; }
+      // The sticky header counts as off screen (its bottom is 0 or less where it is not sticky)
+      var header = document.querySelector(".sedg-nav");
+      var hb = header ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+      var off = r.bottom < hb || r.top > window.innerHeight;
+      if (off && !(openTip === document.activeElement && openTip.matches(":focus-visible")) && now() - openedAt > 600) { close(openTip); return; }
       place(openTip, true);
     }
     function queueFollow() { if (openTip && !placeQueued) { placeQueued = true; requestAnimationFrame(follow); } }
@@ -8843,13 +8993,23 @@ When the diagnostics below show an error, explain the likely cause first, then t
       links.forEach(function (link, i) { if (i === active) link.setAttribute("aria-current", "true"); else link.removeAttribute("aria-current"); });
       if (communityBtn) communityBtn.classList.toggle("is-current", active === groups.length - 1);
       var a = links[active];
-      if (a && nav && nav.scrollWidth > nav.clientWidth) {
+      // While a nav link has keyboard focus the strip stays where the focus handler put it
+      if (a && nav && nav.scrollWidth > nav.clientWidth && !nav.contains(document.activeElement)) {
         var l = a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2;
         nav.scrollTo({ left: Math.max(0, l), behavior: "auto" });
         queueFades();
       }
     }
     function queueSpy() { if (!spyQueued) { spyQueued = true; requestAnimationFrame(spy); } }
+    // A link focused from the keyboard scrolls fully into the strip, clear of the edge fades (Chrome only scrolls a fully hidden one)
+    if (nav) nav.addEventListener("focusin", function (e) {
+      var a = e.target.closest && e.target.closest("a");
+      if (!a || nav.scrollWidth <= nav.clientWidth) return;
+      var pad = 44, ar = a.getBoundingClientRect(), nr = nav.getBoundingClientRect();
+      if (ar.left < nr.left + pad) nav.scrollLeft += ar.left - nr.left - pad;
+      else if (ar.right > nr.right - pad) nav.scrollLeft += ar.right - nr.right + pad;
+      queueFades();
+    });
     window.addEventListener("scroll", queueSpy, { passive: true });
     window.addEventListener("resize", queueSpy, { passive: true });
 
@@ -8919,7 +9079,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
         helpWasOpen = isOpen;
         if (isOpen) { helpOpener = lastOutside; return; }
         var active = document.activeElement;
-        if (active && active !== document.body && !helpPanel.contains(active)) return;
+        if (active && active !== document.body && active.id !== "main" && !helpPanel.contains(active)) return;
         var target = helpOpener;
         if (!target || !document.contains(target) || !target.getClientRects().length) target = document.getElementById("sedgHelpButton");
         if (target && target.focus) target.focus({ preventScroll: true });
@@ -9033,7 +9193,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
     if (helperStatus) {
       var tintHelper = function () {
         var t = helperStatus.textContent;
-        helperStatus.classList.toggle("is-error", /^\s*❌/.test(t));
+        helperStatus.classList.toggle("is-error", /^\s*(❌|Please select a language model)/.test(t));
         helperStatus.classList.toggle("is-success", /^\s*✅/.test(t));
         helperStatus.classList.toggle("is-progress", /^\s*Checking/.test(t));
       };
@@ -9050,6 +9210,32 @@ When the diagnostics below show an error, explain the likely cause first, then t
       new MutationObserver(tintNotice).observe(conversationNotice, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
       tintNotice();
     }
+
+    // ── Raise an issue: the form checks ("Please add a short title…", "Please describe the issue…") read as errors;
+    //    "Almost done" stays neutral (the user still has to click Create on GitHub) ──
+    var issueStatus = document.getElementById("issueStatus");
+    if (issueStatus) {
+      var tintIssue = function () { issueStatus.classList.toggle("is-error", squash(issueStatus.textContent).indexOf("Please ") === 0); };
+      new MutationObserver(tintIssue).observe(issueStatus, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
+      tintIssue();
+    }
+
+    // ── Boot: the Stimuli slot's placeholder (CSS) gives way once the main script's load handler has filled it ──
+    window.addEventListener("load", function () { document.documentElement.classList.add("sedg-ready"); });
+
+    // ── Issue form and Start-a-topic notices are unhidden with their text: read each new message out once it shows ──
+    ["issueStatus", "conversationNotice"].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      var queued = false;
+      // Each write is read, so a repeated message ("Please add a short title…" on a second click) is heard again
+      var readNotice = function () {
+        queued = false;
+        var t = el.hidden ? "" : squash(el.textContent);
+        if (t) announce(t, el.classList.contains("is-error"));
+      };
+      new MutationObserver(function () { if (!queued) { queued = true; setTimeout(readNotice, 0); } }).observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
+    });
 
     // ── Cost estimate: a total that is a prompt (no amount yet) reads as pending, and an empty rate field is flagged ──
     var costResult = document.getElementById("costEstimateResult");
@@ -9107,7 +9293,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
     // Focus a target only if nothing else took focus meanwhile
     function rescueFocus(getTarget) {
       var a = document.activeElement;
-      if (a && a !== document.body) return false;
+      if (a && a !== document.body && a.id !== "main") return false;   /* #main (tabindex=-1, the skip-link target) takes focus on clicks in empty space */
       var t = getTarget();
       if (!t || t.disabled || !t.getClientRects().length) return false;
       t.focus({ preventScroll: true });
@@ -9140,6 +9326,15 @@ When the diagnostics below show an error, explain the likely cause first, then t
       };
       requestAnimationFrame(function () { rescueFocus(getTarget); });
     }, true);
+
+    // Dismissing the ethical-use notice hides the pressed button: focus Step 1's provider choice (the next control)
+    document.addEventListener("click", function (e) {
+      if (!e.target.closest || !e.target.closest(".callout-dismiss")) return;
+      /* hidden (not removed): the browser drops focus from the button at its next rendering update, so wait one frame past it */
+      requestAnimationFrame(function () { setTimeout(function () {
+        rescueFocus(function () { return document.querySelector('#secLlmSetup input[name="llmProviderType"]:checked') || document.querySelector('#secLlmSetup input[name="llmProviderType"]'); });
+      }, 0); });
+    });
 
     // ── Community tabs: Home/End jump to the first/last tab (arrow keys are handled by the app script) ──
     var communityTabs = document.querySelector(".community-tabs");
