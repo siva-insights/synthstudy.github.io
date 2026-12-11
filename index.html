@@ -5318,7 +5318,8 @@ Important rules:
               timeStr = " · Estimating time…";
             }
             progressText.innerHTML =
-              `${completed} of ${total} respondents completed (${percent}%)${timeStr}`;
+              `${completed} of ${total} respondents completed (${percent}%)${timeStr}` +
+              (data.speed_notice ? `<br><span style="color:#b45309;">⚠ ${escapeHTML(data.speed_notice)}</span>` : "");
           }
 
           if (data.status === "complete" || data.status === "stopped") {

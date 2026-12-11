@@ -23,6 +23,8 @@ from threading import Thread, Lock
 import uvicorn
 import json
 import time
+import functools
+from concurrent.futures import ThreadPoolExecutor
 from typing import Literal, Optional
 
 # Constants
@@ -479,6 +481,7 @@ Important rules:
     return prompt
 
 
+@functools.lru_cache(maxsize=16)   # each image is converted once per run, not once per request
 def _to_jpeg_base64(b64_str: str) -> str:
     """Convert any image format to RGB JPEG base64 so Ollama's decoder always accepts it."""
     from PIL import Image
@@ -489,8 +492,8 @@ def _to_jpeg_base64(b64_str: str) -> str:
     return base64.b64encode(buf.getvalue()).decode("utf-8")
 
 
-def call_ollama(model_name, prompt, temperature, images=None, seed=None):
-    num_ctx = estimate_num_ctx(prompt)
+def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx=None):
+    num_ctx = num_ctx or estimate_num_ctx(prompt)
 
     options = {
         "temperature": temperature,
@@ -570,7 +573,42 @@ def parse_answers(raw_text, questions):
 
     return answers, validation, invalid_questions
     
-def get_valid_response_with_retries(model_name, prompt, temperature, questions, max_retries=5, images=None, seed=None):
+LARGE_MODEL_BYTES = 6 * 1024**3   # about 8B parameters at 4-bit; bigger models run one request at a time
+
+
+def ollama_parallel_requests(model_name):
+    """How many respondents to send to Ollama at once: 3 for small models, 1 for large ones."""
+    try:
+        models = requests.get(f"{OLLAMA_URL}/api/tags", timeout=5).json().get("models", [])
+        for m in models:
+            if model_name_matches(model_name, m.get("name", "")):
+                return 3 if 0 < m.get("size", 0) <= LARGE_MODEL_BYTES else 1
+    except Exception:
+        pass
+    return 1
+
+
+def ollama_cpu_notice(model_name):
+    """A note for the user when part of the loaded model runs on the CPU (often several times slower)."""
+    try:
+        for m in requests.get(f"{OLLAMA_URL}/api/ps", timeout=3).json().get("models", []):
+            if not (model_name_matches(model_name, m.get("name", "")) or model_name_matches(model_name, m.get("model", ""))):
+                continue
+            size, vram = m.get("size", 0), m.get("size_vram", 0)
+            if not size or vram >= size * 0.99:
+                return None
+            if vram == 0:
+                return (f"{model_name} is running on the CPU only, which is slow. "
+                        f"A smaller model would run faster.")
+            cpu_share = round((1 - vram / size) * 100)
+            return (f"About {cpu_share}% of {model_name} is running on the CPU because it does not fit in "
+                    f"graphics memory, which slows generation. A smaller model would run faster.")
+    except Exception:
+        pass
+    return None
+
+
+def get_valid_response_with_retries(model_name, prompt, temperature, questions, max_retries=5, images=None, seed=None, num_ctx=None):
     # Retry up to max_retries times; if the response is still invalid after all attempts,
     # save the last attempt as-is so no respondent row is silently dropped from the output.
     last_raw_response = ""
@@ -579,7 +617,7 @@ def get_valid_response_with_retries(model_name, prompt, temperature, questions, 
     last_invalid_questions = []
 
     for attempt in range(1, max_retries + 1):
-        raw_response = call_ollama(model_name, prompt, temperature, images=images, seed=seed)
+        raw_response = call_ollama(model_name, prompt, temperature, images=images, seed=seed, num_ctx=num_ctx)
         answers, validation, invalid_questions = parse_answers(raw_response, questions)
 
         if validation == "valid":
@@ -718,20 +756,20 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 "generated_at_utc": datetime.utcnow().isoformat(),
             }
 
-        for i in range(total_needed):
-            if JOBS.get(job_id, {}).get("stop_requested"):
-                if csv_path.exists():
-                    _xp = DOWNLOADS_DIR / xlsx_filename
-                    _write_xlsx_with_manifest(csv_path, _xp, _manifest())
-                    csv_path.unlink(missing_ok=True)
-                    update_job(job_id, status="stopped", xlsx_path=str(_xp),
-                               message=f"Generation stopped after {i} respondents.")
-                else:
-                    update_job(job_id, status="stopped",
-                               message=f"Generation stopped after {i} respondents.")
-                return
+        def _stop_now(done):
+            if csv_path.exists():
+                _xp = DOWNLOADS_DIR / xlsx_filename
+                _write_xlsx_with_manifest(csv_path, _xp, _manifest())
+                csv_path.unlink(missing_ok=True)
+                update_job(job_id, status="stopped", xlsx_path=str(_xp),
+                           message=f"Generation stopped after {done} respondents.")
+            else:
+                update_job(job_id, status="stopped",
+                           message=f"Generation stopped after {done} respondents.")
 
-            respondent_id = i + 1
+        # Build every respondent's prompt up front
+        respondents = []
+        for i in range(total_needed):
             condition_number = condition_numbers[i]
             stimuli = condition_lookup[condition_number]
 
@@ -740,9 +778,6 @@ def run_generation_job(job_id: str, data: GenerateRequest):
             embedded_questions = [
                 q for q in data.questions if f"{{Q{q.question_number}}}" in stimuli
             ]
-
-            pid = df_personas.loc[i, "pid"]
-            persona = df_personas.loc[i, "persona_summary"]
 
             # Collect only the images referenced in this condition's stimuli
             condition_images = None
@@ -754,106 +789,153 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 if not condition_images:
                     condition_images = None
 
-            prompt = build_prompt(
-                persona,
-                stimuli,
-                embedded_questions,
-                data.generic_instruction,
-                include_persona=use_personas,
-                images=condition_images,
-            )
-            last_prompt = prompt
-
-            start_time = time.time()
-
-            answers, validation, invalid_questions, retry_count, raw_response = get_valid_response_with_retries(
-                data.model_name,
-                prompt,
-                data.temperature,
-                embedded_questions,
-                max_retries=5,
-                images=condition_images,
-                seed=seed,
-            )
-
-            end_time = time.time()
-            seconds_taken = round(end_time - start_time, 3)
-
-            save_history_entry({
-                "timestamp": datetime.now().isoformat(),
-                "model_name": data.model_name,
-                "seconds_taken": seconds_taken,
-                "respondent_id": respondent_id,
-                "condition": condition_number
+            persona = df_personas.loc[i, "persona_summary"]
+            respondents.append({
+                "respondent_id": i + 1,
+                "condition_number": condition_number,
+                "stimuli": stimuli,
+                "questions": embedded_questions,
+                "pid": df_personas.loc[i, "pid"],
+                "persona": persona,
+                "images": condition_images,
+                "prompt": build_prompt(
+                    persona,
+                    stimuli,
+                    embedded_questions,
+                    data.generic_instruction,
+                    include_persona=use_personas,
+                    images=condition_images,
+                ),
             })
 
-            prompt_words = len(str(prompt).split())
-            num_ctx_used = estimate_num_ctx(prompt)
-                        
-            row = {
-                "respondent_id": respondent_id,
-                "study_name": data.study_name,
-                "pid": pid,
-                "persona_summary": persona,
-                "condition_code": condition_number,
-                "condition_name": condition_name_lookup[condition_number],
-                "condition_stimuli": stimuli,
-                "model_name": data.model_name,
-                "temperature": data.temperature,
-                "validation": validation,
-                "invalid_questions": ",".join(invalid_questions),
-                "retry_count": retry_count,
-                "seconds_taken": seconds_taken,
-                "prompt": prompt,
-                "prompt_words": prompt_words,
-                "num_ctx_used": num_ctx_used,
-                "raw_response": str(raw_response).replace("\n", " | "),
-                "data_source": "LLM-synthetic",
-                "sedg_version": SEDG_VERSION,
-                "provider": "ollama",
-                "seed": seed,
-            }
-            
-            # Safety check: if answers accidentally comes as a tuple, take only the answers dictionary
-            if isinstance(answers, tuple):
-                answers = answers[0]
-            
-            # Safety check: if answers is still not a dictionary, stop with a clear error
-            if not isinstance(answers, dict):
-                raise ValueError(f"answers should be a dictionary, but got {type(answers)}: {answers}")
-            
-            # Add each question answer manually instead of using row.update()
-            for q in data.questions:
-                q_col = f"Q{q.question_number}"
-                row[q_col] = answers.get(q_col, "")
-            pd.DataFrame([row]).to_csv(
-                csv_path,
-                mode="a",
-                header=False,
-                index=False
+        # Speed: Ollama reloads the whole model whenever the context size changes, so the
+        # run uses one size, big enough for its longest prompt (answers are unaffected).
+        run_num_ctx = max(estimate_num_ctx(r["prompt"]) for r in respondents)
+        # Speed: small models answer several respondents at once; rows are still saved in order.
+        parallel = ollama_parallel_requests(data.model_name)
+        # At temperature 0 the model gives the same text every time, so a retry can't fix an
+        # invalid answer: keep the first answer and move on.
+        max_retries = 1 if float(data.temperature) == 0 else 5
+
+        def _respond(r):
+            if JOBS.get(job_id, {}).get("stop_requested"):
+                return None
+            start_time = time.time()
+            result = get_valid_response_with_retries(
+                data.model_name,
+                r["prompt"],
+                data.temperature,
+                r["questions"],
+                max_retries=max_retries,
+                images=r["images"],
+                seed=seed,
+                num_ctx=run_num_ctx,
             )
+            return result, round(time.time() - start_time, 3)
 
-            completed = i + 1
-            pending = total_needed - completed
-            percent = round((completed / total_needed) * 100, 1)
+        executor = ThreadPoolExecutor(max_workers=parallel)
+        try:
+            futures = [executor.submit(_respond, r) for r in respondents]
+            last_done_time = job_start_time
 
-            elapsed_seconds = time.time() - job_start_time
-            avg_seconds_current_run = elapsed_seconds / completed
-            estimated_remaining_seconds = avg_seconds_current_run * pending
-            estimated_total_seconds = elapsed_seconds + estimated_remaining_seconds
+            for i, (r, future) in enumerate(zip(respondents, futures)):
+                if JOBS.get(job_id, {}).get("stop_requested"):
+                    _stop_now(i); return
+                outcome = future.result()
+                if outcome is None:   # stop was requested before this respondent started
+                    _stop_now(i); return
+                (answers, validation, invalid_questions, retry_count, raw_response), seconds_taken = outcome
 
-            update_job(
-                job_id,
-                completed=completed,
-                total=total_needed,
-                pending=pending,
-                percent=percent,
-                elapsed_seconds=round(elapsed_seconds, 1),
-                average_seconds_per_respondent=round(avg_seconds_current_run, 2),
-                estimated_remaining_seconds=round(estimated_remaining_seconds, 1),
-                estimated_total_seconds=round(estimated_total_seconds, 1),
-                message=f"{completed}/{total_needed} respondents completed. {pending} remaining."
-            )
+                respondent_id = r["respondent_id"]
+                condition_number = r["condition_number"]
+                prompt = r["prompt"]
+                last_prompt = prompt
+
+                # History feeds the website's time estimate, so it records the time per
+                # respondent as experienced (several run at once), not each request's own time.
+                now = time.time()
+                save_history_entry({
+                    "timestamp": datetime.now().isoformat(),
+                    "model_name": data.model_name,
+                    "seconds_taken": round(now - last_done_time, 3),
+                    "respondent_id": respondent_id,
+                    "condition": condition_number
+                })
+                last_done_time = now
+
+                if i == 0:
+                    notice = ollama_cpu_notice(data.model_name)
+                    if notice:
+                        update_job(job_id, speed_notice=notice)
+
+                prompt_words = len(str(prompt).split())
+
+                row = {
+                    "respondent_id": respondent_id,
+                    "study_name": data.study_name,
+                    "pid": r["pid"],
+                    "persona_summary": r["persona"],
+                    "condition_code": condition_number,
+                    "condition_name": condition_name_lookup[condition_number],
+                    "condition_stimuli": r["stimuli"],
+                    "model_name": data.model_name,
+                    "temperature": data.temperature,
+                    "validation": validation,
+                    "invalid_questions": ",".join(invalid_questions),
+                    "retry_count": retry_count,
+                    "seconds_taken": seconds_taken,
+                    "prompt": prompt,
+                    "prompt_words": prompt_words,
+                    "num_ctx_used": run_num_ctx,
+                    "raw_response": str(raw_response).replace("\n", " | "),
+                    "data_source": "LLM-synthetic",
+                    "sedg_version": SEDG_VERSION,
+                    "provider": "ollama",
+                    "seed": seed,
+                }
+
+                # Safety check: if answers accidentally comes as a tuple, take only the answers dictionary
+                if isinstance(answers, tuple):
+                    answers = answers[0]
+
+                # Safety check: if answers is still not a dictionary, stop with a clear error
+                if not isinstance(answers, dict):
+                    raise ValueError(f"answers should be a dictionary, but got {type(answers)}: {answers}")
+
+                # Add each question answer manually instead of using row.update()
+                for q in data.questions:
+                    q_col = f"Q{q.question_number}"
+                    row[q_col] = answers.get(q_col, "")
+                pd.DataFrame([row]).to_csv(
+                    csv_path,
+                    mode="a",
+                    header=False,
+                    index=False
+                )
+
+                completed = i + 1
+                pending = total_needed - completed
+                percent = round((completed / total_needed) * 100, 1)
+
+                elapsed_seconds = time.time() - job_start_time
+                avg_seconds_current_run = elapsed_seconds / completed
+                estimated_remaining_seconds = avg_seconds_current_run * pending
+                estimated_total_seconds = elapsed_seconds + estimated_remaining_seconds
+
+                update_job(
+                    job_id,
+                    completed=completed,
+                    total=total_needed,
+                    pending=pending,
+                    percent=percent,
+                    elapsed_seconds=round(elapsed_seconds, 1),
+                    average_seconds_per_respondent=round(avg_seconds_current_run, 2),
+                    estimated_remaining_seconds=round(estimated_remaining_seconds, 1),
+                    estimated_total_seconds=round(estimated_total_seconds, 1),
+                    message=f"{completed}/{total_needed} respondents completed. {pending} remaining."
+                )
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
 
         # Convert the temp CSV to XLSX (+ manifest sheet) then remove the CSV
         xlsx_path = DOWNLOADS_DIR / xlsx_filename
