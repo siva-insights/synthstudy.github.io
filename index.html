@@ -479,7 +479,7 @@
     input.other-model-input { margin-top: 8px; }
     .field:has(> .model-capability-info + .other-model-input:not([hidden])) { display: flex; flex-direction: column; }
     .field > .model-capability-info:has(+ .other-model-input:not([hidden])) { order: 1; }
-    .field:has(> .model-capability-info.warn) > .other-model-input:not([hidden]):not(:focus) { border-color: var(--warn-border); }
+    .field:has(> .model-capability-info.warn) > input.other-model-input:not([hidden]):not(:focus) { border-color: var(--warn); box-shadow: 0 0 0 3px rgba(247, 144, 9, 0.18); }
 
     /* Local helper downloads */
     .download-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 4px; }
@@ -656,7 +656,7 @@
       display: block; position: relative; padding: 16px 18px;
       background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-lg);
       font-size: var(--text-md); line-height: 1.6; color: var(--text); font-weight: 500;
-      scroll-margin-top: 84px; /* added to html scroll-padding-top: lands header + 100px below the top */
+      scroll-margin-top: 8rem; /* no-JS fallback; the sedg-ui script sets it to the box's offset in #secRun so the panel head shows */
     }
     .input-estimate-box::before {
       /* Same 28px status tile as the cost-estimate and status-card headers, on the first line beside the label; the
@@ -824,6 +824,8 @@
     .run-recovery { margin: 0 0 16px; padding: 14px 16px; background: var(--info-bg); border: 1px solid var(--info-border); border-radius: var(--r-lg); color: var(--info); font-size: var(--text-md); }
     .run-recovery-item { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--accent-border); color: var(--text-2); }
     .run-recovery button { margin: 8px 8px 0 0; min-height: 34px; padding: 6px 12px; font-size: var(--text-sm); }
+    /* Download icon drawn in CSS: downloadSavedRun() rewrites the label to "Downloaded ✓", which would drop an inline SVG */
+    .run-recovery-item button:not(.secondary)::before { content: ""; width: 16px; height: 16px; flex: none; background-color: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v11M7 10.5l5 5 5-5M5 20h14'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v11M7 10.5l5 5 5-5M5 20h14'/%3E%3C/svg%3E") center / contain no-repeat; }
     .run-recovery-note { font-size: var(--text-sm); color: var(--text-3); margin-top: 6px; }
 
     /* Preview */
@@ -7467,7 +7469,7 @@ Important rules:
           <div class="run-recovery-item">
             ${escapeHTML(run.context?.studyName || "Untitled study")} · ${escapeHTML(run.context?.model || "model")} ·
             started ${escapeHTML(when(run.startedAt))} · <b>${(run.saved || 0).toLocaleString()} of ${(run.total || 0).toLocaleString()}</b> responses saved${run.downloaded ? " · downloaded ✓" : ""}<br>
-            <button type="button" onclick="downloadSavedRun('${run.runId}', this)"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download saved responses</button>
+            <button type="button" onclick="downloadSavedRun('${run.runId}', this)">Download saved responses</button>
             <button type="button" class="secondary" onclick="discardSavedRun('${run.runId}')">Discard</button>
           </div>`).join("")
         + `<div class="run-recovery-note">Saved runs are removed automatically after 7 days. On a shared computer, discard them after downloading.</div>`;
@@ -8993,8 +8995,11 @@ When the diagnostics below show an error, explain the likely cause first, then t
       links.forEach(function (link, i) { if (i === active) link.setAttribute("aria-current", "true"); else link.removeAttribute("aria-current"); });
       if (communityBtn) communityBtn.classList.toggle("is-current", active === groups.length - 1);
       var a = links[active];
-      // While a nav link has keyboard focus the strip stays where the focus handler put it
-      if (a && nav && nav.scrollWidth > nav.clientWidth && !nav.contains(document.activeElement)) {
+      // While a nav link has keyboard focus (:focus-visible) the strip stays where the focus handler put it; a link
+      // focused by a click or tap does not hold it
+      var fe = document.activeElement;
+      var navKbFocus = !!(fe && nav && nav.contains(fe) && fe.matches(":focus-visible"));
+      if (a && nav && nav.scrollWidth > nav.clientWidth && !navKbFocus) {
         var l = a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2;
         nav.scrollTo({ left: Math.max(0, l), behavior: "auto" });
         queueFades();
@@ -9085,7 +9090,36 @@ When the diagnostics below show an error, explain the likely cause first, then t
         if (target && target.focus) target.focus({ preventScroll: true });
         helpOpener = null;
       }).observe(helpPanel, { attributes: true, attributeFilter: ["hidden"] });
+      // Where the panel covers the viewport (the same queries as its CSS), Tab and Shift+Tab cycle inside it, so focus
+      // never moves to controls hidden underneath; on larger screens the panel stays non-modal
+      var helpCoversMq = window.matchMedia && window.matchMedia("(max-width: 600px), (max-height: 520px)");
+      var syncHelpModal = function () { helpPanel.setAttribute("aria-modal", helpCoversMq && helpCoversMq.matches ? "true" : "false"); };
+      syncHelpModal();
+      if (helpCoversMq && helpCoversMq.addEventListener) helpCoversMq.addEventListener("change", syncHelpModal);
+      helpPanel.addEventListener("keydown", function (e) {
+        if (e.key !== "Tab" || helpPanel.hidden || !helpCoversMq || !helpCoversMq.matches) return;
+        var f = Array.prototype.filter.call(helpPanel.querySelectorAll('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'), function (el) {
+          return !el.disabled && el.getClientRects().length && !el.closest("[hidden]");
+        });
+        if (!f.length) return;
+        var first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && (document.activeElement === first || !helpPanel.contains(document.activeElement))) { last.focus(); e.preventDefault(); }
+        else if (!e.shiftKey && document.activeElement === last) { first.focus(); e.preventDefault(); }
+      });
     }
+
+    // ── Step 6's header link targets #inputEstimateBox; its scroll margin equals its offset inside #secRun, so the
+    //    jump lands the panel head (which wraps to several lines on phones) just below the header, not under it ──
+    (function () {
+      var rb = document.getElementById("inputEstimateBox"), rp = document.getElementById("secRun");
+      if (!rb || !rp || !window.ResizeObserver) return;
+      function syncRunMargin() {
+        if (!rp.offsetParent) return;
+        rb.style.scrollMarginTop = Math.round(rb.getBoundingClientRect().top - rp.getBoundingClientRect().top) + "px";
+      }
+      syncRunMargin();
+      new ResizeObserver(syncRunMargin).observe(rp);
+    })();
 
     // ── The header's height follows the user's text size and wraps on narrow phones; keep --header-h (the in-page
     //    jump offset) equal to it, so a jump never lands under the header. The CSS values are the fallback. ──
