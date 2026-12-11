@@ -25,7 +25,7 @@ import json
 import time
 import functools
 from concurrent.futures import ThreadPoolExecutor
-from typing import Literal, Optional
+from typing import Literal, Optional, Union
 
 # Constants
 OLLAMA_URL = "http://localhost:11434"
@@ -169,6 +169,7 @@ class GenerateRequest(BaseModel):
     custom_personas: Optional[list[PersonaRecord]] = None
     images: Optional[dict[str, ImageData]] = None
     seed: Optional[int] = None
+    think: Optional[Union[bool, str]] = None   # reasoning (thinking) setting for models that support it
 
 class SaveFileRequest(BaseModel):
     filename: str
@@ -193,7 +194,7 @@ def save_file(req: SaveFileRequest):
         f.write(content)
     return {"success": True, "path": str(dest)}
 
-@app.get("/estimate-time/{model_name}/{total_respondents}", dependencies=[Depends(check_origin)])
+@app.get("/estimate-time/{model_name:path}/{total_respondents}", dependencies=[Depends(check_origin)])
 def estimate_time(model_name: str, total_respondents: int):
     avg_seconds = get_average_seconds_per_respondent(model_name)
 
@@ -229,6 +230,64 @@ def pull_error_message(model, error):
         return (f'"{model}" was not found in the Ollama library. Check the spelling '
                 f'(for example gemma3:4b) at ollama.com/library.')
     return f"Ollama could not download {model}: {error}"
+
+
+THINK_LEVELS = ["low", "medium", "high"]
+
+
+def ollama_model_info(model_name):
+    """What Ollama reports about an installed model: thinking support, exact version and the default
+    settings it uses for anything SEDG does not set itself."""
+    info = {"installed": False, "name": model_name, "thinking": False, "think_levels": None, "digest": "",
+            "family": "", "quantization": "", "parameter_size": "", "default_parameters": "", "ollama_version": ""}
+    try:
+        tags = requests.get(f"{OLLAMA_URL}/api/tags", timeout=5).json().get("models", [])
+        match = next((m for m in tags if model_name_matches(model_name, m.get("name", ""))), None)
+        if not match:
+            return info
+        info.update(installed=True, name=match["name"], digest=match.get("digest", ""))
+        show = requests.post(f"{OLLAMA_URL}/api/show", json={"model": match["name"]}, timeout=10).json()
+        details = show.get("details") or {}
+        info.update(
+            family=details.get("family", ""),
+            quantization=details.get("quantization_level", ""),
+            parameter_size=details.get("parameter_size", ""),
+            default_parameters="; ".join(" ".join(line.split())
+                                         for line in (show.get("parameters") or "").splitlines() if line.strip()),
+        )
+        info["thinking"] = "thinking" in (show.get("capabilities") or [])
+        # Most thinking models only switch thinking on or off; gpt-oss takes a level instead
+        if info["thinking"] and details.get("family", "").lower().replace("-", "").replace("_", "") == "gptoss":
+            info["think_levels"] = THINK_LEVELS
+        info["ollama_version"] = requests.get(f"{OLLAMA_URL}/api/version", timeout=5).json().get("version", "")
+    except Exception:
+        pass
+    return info
+
+
+def resolve_think(requested, info):
+    """(value to send as Ollama's "think", text for the reasoning_effort column). Never sends "think" to a
+    model without a thinking mode: Ollama rejects that request."""
+    if not info.get("thinking"):
+        return None, "not supported by this model"
+    if requested is None:
+        return None, "not sent (model default)"
+    if isinstance(requested, str):
+        level = requested.strip().lower()
+        if level in ("on", "true"):
+            requested = True
+        elif level in ("off", "false"):
+            requested = False
+        elif info.get("think_levels"):
+            requested = level
+        else:   # a level for a model that only switches thinking on or off: Ollama treats it as on
+            return True, f'think: true ("{level}" levels are not available for this model)'
+    return requested, f"think: {json.dumps(requested)}"
+
+
+@app.get("/model-info/{model_name:path}", dependencies=[Depends(check_origin)])
+def model_info(model_name: str):
+    return {"success": True, **ollama_model_info(model_name)}
 
 
 HF_MODEL_RE = re.compile(r"^(?:https?://)?(?:hf\.co|huggingface\.co)/([\w.-]+/[\w.-]+?)(?::([\w.-]+))?/?$", re.I)
@@ -291,7 +350,7 @@ def huggingface_tag_help(model, error):
             f"Click one of the names below to use it, then click Install Model.", working)
 
 
-@app.get("/check-model/{model_name}", dependencies=[Depends(check_origin)])
+@app.get("/check-model/{model_name:path}", dependencies=[Depends(check_origin)])
 def check_model(model_name: str):
     try:
         response = requests.get(f"{OLLAMA_URL}/api/tags", timeout=5)
@@ -552,7 +611,7 @@ def _to_jpeg_base64(b64_str: str) -> str:
     return base64.b64encode(buf.getvalue()).decode("utf-8")
 
 
-def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx=None):
+def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx=None, think=None, with_thinking=False):
     num_ctx = num_ctx or estimate_num_ctx(prompt)
 
     options = {
@@ -562,37 +621,39 @@ def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx
     if seed is not None:
         options["seed"] = seed
 
+    # Ollama returns a thinking model's reasoning in its own "thinking" field, apart from the answer
     if images:
-        response = requests.post(
-            f"{OLLAMA_URL}/api/chat",
-            json={
-                "model": model_name,
-                "messages": [{
-                    "role": "user",
-                    "content": prompt,
-                    "images": [_to_jpeg_base64(img.base64) for img in images.values()]
-                }],
-                "stream": False,
-                "options": options
-            },
-            timeout=900
-        )
+        body = {
+            "model": model_name,
+            "messages": [{
+                "role": "user",
+                "content": prompt,
+                "images": [_to_jpeg_base64(img.base64) for img in images.values()]
+            }],
+            "stream": False,
+            "options": options
+        }
+        if think is not None:
+            body["think"] = think
+        response = requests.post(f"{OLLAMA_URL}/api/chat", json=body, timeout=900)
         if not response.ok:
             raise RuntimeError(
                 f"Ollama vision error {response.status_code}: {response.text}"
             )
-        return response.json().get("message", {}).get("content", "")
+        message = response.json().get("message", {})
+        text, thinking = message.get("content", ""), message.get("thinking") or ""
     else:
-        response = requests.post(
-            f"{OLLAMA_URL}/api/generate",
-            json={"model": model_name, "prompt": prompt, "stream": False, "options": options},
-            timeout=900
-        )
+        body = {"model": model_name, "prompt": prompt, "stream": False, "options": options}
+        if think is not None:
+            body["think"] = think
+        response = requests.post(f"{OLLAMA_URL}/api/generate", json=body, timeout=900)
         if not response.ok:
             raise RuntimeError(
                 f"Ollama /api/generate error {response.status_code}: {response.text}"
             )
-        return response.json().get("response", "")
+        result = response.json()
+        text, thinking = result.get("response", ""), result.get("thinking") or ""
+    return (text, thinking) if with_thinking else text
 
 
 def parse_answers(raw_text, questions):
@@ -668,27 +729,38 @@ def ollama_cpu_notice(model_name):
     return None
 
 
-def get_valid_response_with_retries(model_name, prompt, temperature, questions, max_retries=5, images=None, seed=None, num_ctx=None):
+def get_valid_response_with_retries(model_name, prompt, temperature, questions, max_retries=5, images=None, seed=None, num_ctx=None, think=None, with_thinking=False):
     # Retry up to max_retries times; if the response is still invalid after all attempts,
     # save the last attempt as-is so no respondent row is silently dropped from the output.
     last_raw_response = ""
     last_answers = {}
     last_validation = "invalid"
     last_invalid_questions = []
+    last_thinking = ""
+
+    def _result(*values, thinking=""):
+        return (*values, thinking) if with_thinking else values
 
     for attempt in range(1, max_retries + 1):
-        raw_response = call_ollama(model_name, prompt, temperature, images=images, seed=seed, num_ctx=num_ctx)
+        if with_thinking:
+            raw_response, thinking = call_ollama(model_name, prompt, temperature, images=images, seed=seed,
+                                                 num_ctx=num_ctx, think=think, with_thinking=True)
+        else:
+            raw_response, thinking = call_ollama(model_name, prompt, temperature, images=images, seed=seed,
+                                                 num_ctx=num_ctx, think=think), ""
         answers, validation, invalid_questions = parse_answers(raw_response, questions)
 
         if validation == "valid":
-            return answers, validation, invalid_questions, attempt, raw_response
+            return _result(answers, validation, invalid_questions, attempt, raw_response, thinking=thinking)
 
         last_raw_response = raw_response
         last_answers = answers
         last_validation = validation
         last_invalid_questions = invalid_questions
+        last_thinking = thinking
 
-    return last_answers, last_validation, last_invalid_questions, max_retries, last_raw_response
+    return _result(last_answers, last_validation, last_invalid_questions, max_retries, last_raw_response,
+                   thinking=last_thinking)
 
 def create_docx(data, filepath):
     doc = Document()
@@ -723,6 +795,17 @@ def _write_xlsx_with_manifest(csv_path, xlsx_path, manifest):
     with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
         df.to_excel(writer, sheet_name="Sheet1", index=False)
         manifest_df.to_excel(writer, sheet_name="manifest", index=False)
+
+
+EXCEL_CELL_LIMIT = 32767
+
+
+def _excel_cell(text):
+    # Excel cells hold at most 32,767 characters; very long thinking is cut with a note rather than breaking the file
+    if len(text) <= EXCEL_CELL_LIMIT:
+        return text
+    note = " … [cut: thinking was longer than an Excel cell can hold]"
+    return text[:EXCEL_CELL_LIMIT - len(note)] + note
 
 
 # Generation job worker: runs in a background thread, generates one respondent per iteration
@@ -785,6 +868,9 @@ def run_generation_job(job_id: str, data: GenerateRequest):
             "prompt_words",
             "num_ctx_used",
             "raw_response",
+            "reasoning_effort",
+            "thinking_used",
+            "raw_thinking",
             "data_source",
             "sedg_version",
             "provider",
@@ -804,6 +890,11 @@ def run_generation_job(job_id: str, data: GenerateRequest):
         job_start_time = time.time()
         last_prompt = ""
 
+        # What Ollama reports about the model, and the reasoning (thinking) setting that will really be sent
+        model_info = ollama_model_info(data.model_name)
+        think_sent, reasoning_text = resolve_think(data.think, model_info)
+        run_settings = {"num_ctx": None, "parallel": None}
+
         def _manifest():
             return {
                 "data_source": "LLM-synthetic",
@@ -814,6 +905,17 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 "seed": seed,
                 "prompt_template_hash": hashlib.md5(last_prompt.encode()).hexdigest()[:12],
                 "generated_at_utc": datetime.utcnow().isoformat(),
+                # Settings actually used, as Ollama reports them
+                "reasoning_effort": reasoning_text,
+                "model_digest": model_info.get("digest", ""),
+                "model_family": model_info.get("family", ""),
+                "model_parameter_size": model_info.get("parameter_size", ""),
+                "model_quantization": model_info.get("quantization", ""),
+                "model_default_parameters (used for any setting SEDG does not send; temperature is always sent)":
+                    model_info.get("default_parameters", ""),
+                "ollama_version": model_info.get("ollama_version", ""),
+                "num_ctx": run_settings["num_ctx"],
+                "respondents_at_once": run_settings["parallel"],
             }
 
         def _stop_now(done):
@@ -873,6 +975,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
         run_num_ctx = max(estimate_num_ctx(r["prompt"]) for r in respondents)
         # Speed: small models answer several respondents at once; rows are still saved in order.
         parallel = ollama_parallel_requests(data.model_name)
+        run_settings.update(num_ctx=run_num_ctx, parallel=parallel)
         # At temperature 0 the model gives the same text every time, so a retry can't fix an
         # invalid answer: keep the first answer and move on.
         max_retries = 1 if float(data.temperature) == 0 else 5
@@ -890,6 +993,8 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 images=r["images"],
                 seed=seed,
                 num_ctx=run_num_ctx,
+                think=think_sent,
+                with_thinking=True,
             )
             return result, round(time.time() - start_time, 3)
 
@@ -904,7 +1009,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 outcome = future.result()
                 if outcome is None:   # stop was requested before this respondent started
                     _stop_now(i); return
-                (answers, validation, invalid_questions, retry_count, raw_response), seconds_taken = outcome
+                (answers, validation, invalid_questions, retry_count, raw_response, raw_thinking), seconds_taken = outcome
 
                 respondent_id = r["respondent_id"]
                 condition_number = r["condition_number"]
@@ -948,6 +1053,10 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                     "prompt_words": prompt_words,
                     "num_ctx_used": run_num_ctx,
                     "raw_response": str(raw_response).replace("\n", " | "),
+                    "reasoning_effort": reasoning_text,
+                    # Evidence from the model's own reply: did it actually return any thinking?
+                    "thinking_used": "yes" if raw_thinking.strip() else "no",
+                    "raw_thinking": _excel_cell(raw_thinking.replace("\n", " | ")),
                     "data_source": "LLM-synthetic",
                     "sedg_version": SEDG_VERSION,
                     "provider": "ollama",
