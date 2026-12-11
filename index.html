@@ -1508,6 +1508,12 @@ Important rules:
       otherInput.hidden = select.value !== "other";
     }
 
+    // Local model actually chosen: the typed name when "Other Model" is selected
+    function getLocalModelName() {
+      const value = document.getElementById("modelChoice")?.value || "";
+      return value === "other" ? (document.getElementById("modelChoiceOther")?.value.trim() || "") : value;
+    }
+
     function getSelectedModelName() {
       const selectedProvider = document.querySelector('input[name="llmProviderType"]:checked');
 
@@ -2201,15 +2207,16 @@ Important rules:
     }
 
     async function checkSetup() {
-      const selectedModel = document.getElementById("modelChoice");
       const statusBox = document.getElementById("helperStatus");
-    
-      if (!selectedModel || !selectedModel.value) {
-        statusBox.innerHTML = "Please select a language model first.";
+      const modelName = getLocalModelName();
+
+      if (!modelName) {
+        statusBox.innerHTML = document.getElementById("modelChoice")?.value === "other"
+          ? "Please type the model name in the Other Model box first."
+          : "Please select a language model first.";
         return;
       }
-    
-      const modelName = selectedModel.value;
+
       statusBox.innerHTML = "Checking OLSEDG Helper, Ollama, and selected model...";
     
       try {
@@ -2234,14 +2241,14 @@ Important rules:
     
         if (!modelData.ready_to_use) {
           statusBox.innerHTML = `
-            ❌ OLSEDG Helper and Ollama are running, but <b>${modelName}</b> is not installed locally.<br>
+            ❌ OLSEDG Helper and Ollama are running, but <b>${escapeHTML(modelName)}</b> is not installed locally.<br>
             Please install this model in Ollama first.
           `;
           return;
         }
     
         statusBox.innerHTML = `
-          ✅ Setup complete. OLSEDG Helper is running, Ollama is available, and <b>${modelName}</b> is ready to use.
+          ✅ Setup complete. OLSEDG Helper is running, Ollama is available, and <b>${escapeHTML(modelName)}</b> is ready to use.
         `;
     
       } catch (error) {
@@ -2696,11 +2703,11 @@ Important rules:
     }
 
     async function showEstimatedGenerationTime() {
-      const selectedModel = document.getElementById("modelChoice");
+      const modelName = getLocalModelName();
       const conditionCount = parseInt(document.getElementById("conditionCount").value);
       const sampleCount = parseInt(document.getElementById("sampleCount").value);
     
-      if (!selectedModel || !conditionCount || !sampleCount) {
+      if (!modelName || !conditionCount || !sampleCount) {
         return "";
       }
     
@@ -2708,7 +2715,7 @@ Important rules:
     
       try {
         const response = await fetch(
-          `http://localhost:8000/estimate-time/${encodeURIComponent(selectedModel.value)}/${totalRespondents}`
+          `http://localhost:8000/estimate-time/${encodeURIComponent(modelName)}/${totalRespondents}`
         );
     
         const data = await response.json();
@@ -2716,7 +2723,7 @@ Important rules:
         if (data.has_history) {
           return `
             <p><strong>Estimated generation time:</strong> ${data.estimated_minutes} minutes
-            <br><span style="color:#64748b;">Based on previous ${selectedModel.value} runs on this machine.</span></p>
+            <br><span style="color:#64748b;">Based on previous ${escapeHTML(modelName)} runs on this machine.</span></p>
           `;
         }
     
@@ -5003,11 +5010,13 @@ Important rules:
 
     // API call functions — Local: POST to OLSEDG Helper, poll progress endpoint
     async function generateLocalResponses() {
-      const selectedModel = document.getElementById("modelChoice");
+      const localModelName = getLocalModelName();
       const questionNumbers = getExistingQuestionNumbers();
 
-      if (!selectedModel || !selectedModel.value) {
-        alert("Please select a language model.");
+      if (!localModelName) {
+        alert(document.getElementById("modelChoice")?.value === "other"
+          ? "Please type the model name in the Other Model box."
+          : "Please select a language model.");
         return;
       }
 
@@ -5169,7 +5178,7 @@ Important rules:
       }
       const payloadBody = JSON.stringify({
         study_name: studyName,
-        model_name: selectedModel.value,
+        model_name: localModelName,
         temperature: temperature,
         sample_count_per_condition: sampleCount,
         conditions: conditions,
