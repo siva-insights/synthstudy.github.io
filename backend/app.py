@@ -1561,6 +1561,9 @@ if __name__ == "__main__":
             L.append(("line", P([(12, 12), (12, 21)]), W(1.9)))
         elif name == "chevron":
             L.append(("line", P([(6, 9), (12, 15), (18, 9)]), W(2.4)))
+        elif name == "up":
+            L.append(("line", P([(12, 19.5), (12, 5)]), W(2.2)))
+            L.append(("line", P([(6, 11), (12, 5), (18, 11)]), W(2.2)))
         return L
 
     def _shape_fn(sh):
@@ -2070,7 +2073,8 @@ if __name__ == "__main__":
         optional link. Hidden while empty (the owner grids it once; clear() / set() hide and show it)."""
         KINDS = {"success": (C["success_bg"], C["success_border"], C["success"], "check"),
                  "error": (C["danger_bg"], C["danger_border"], C["danger"], "alert"),
-                 "progress": (C["info_bg"], C["info_border"], C["info"], "progress")}
+                 "progress": (C["info_bg"], C["info_border"], C["info"], "progress"),
+                 "note": (C["surface3"], C["border_strong"], C["text3"], "check")}
 
         def __init__(self, parent):
             bg = parent.cget("bg")
@@ -2154,6 +2158,219 @@ if __name__ == "__main__":
             self.title.configure(text="")
             self.url = None
             self.grid_remove()
+
+    def _ring_box(bg, fill, border, focused):
+        """Bands for a control with a focus ring: 2px accent ring, 1px gap, 1px border, fill (as Button)."""
+        return ((0, C["accent"] if focused else bg), (px(2), bg), (RP, border), (RP + 1, fill))
+
+    class HeadAction(RoundBox, _Ix):
+        """The header's update control. Quiet text while it only reports (checking, running from source, a download
+        in progress); a small button when a click does something: quiet for "Up to date" (re-check), accent-tinted
+        for "Update available" (the one state that asks for action), secondary for the retry. Only the clickable
+        states take keyboard focus and show the hand cursor."""
+        STYLES = {
+            "quiet": {"normal": (C["surface"], C["surface"], C["text3"]),
+                      "hover": (C["surface3"], C["surface3"], C["text2"]),
+                      "press": (C["border"], C["border"], C["text"])},
+            "action": {"normal": (C["accent_soft"], C["accent_border"], C["accent"]),
+                       "hover": (C["accent_soft2"], C["accent_border"], C["accent_press"]),
+                       "press": (C["accent_soft2"], C["accent"], C["accent_press"])},
+            "secondary": {k: BTN["secondary"][k] for k in ("normal", "hover", "press")},
+        }
+
+        def __init__(self, parent, command):
+            bg = parent.cget("bg")
+            self.bgc, self.command = bg, command
+            self.style, self.icon, self.icon_color, self.clickable = "quiet", None, None, False
+            self.h = px(30)
+            super().__init__(parent, radius=px(8) + RP, outer=bg, bands=_ring_box(bg, bg, bg, False))
+            self.ic = Pic(self.body)
+            self.lbl = tk.Label(self.body, text="", font=F["sm"], bd=0, padx=0, pady=0)
+            self.lbl.grid(row=0, column=1)
+            self._ix_init(_descendants(self), cursor="")
+            self._bind_keys(self)
+            self.show("")
+
+        def show(self, text, style="quiet", icon=None, icon_color=None, clickable=False):
+            self.style, self.icon, self.icon_color, self.clickable = style, icon, icon_color, clickable
+            self.disabled = not clickable
+            if self.disabled:
+                self.pressed = False
+            font = F["sm"] if style == "quiet" else F["btn_sm"]
+            ls = font.metrics("linespace")
+            top = max(0, (self.h - ls) // 2) + RP
+            # plain text sits on the header's right margin; a button's border does
+            pad = (px(10) if style != "quiet" else px(8) if clickable else 0) + RP
+            self.lbl.configure(text=text, font=font)
+            if icon:
+                self.ic.grid(row=0, column=0, padx=(pad - px(2), px(6)))
+                self.lbl.grid_configure(padx=(0, pad), pady=(top, self.h - ls - top + 2 * RP))
+            else:
+                self.ic.grid_remove()
+                self.lbl.grid_configure(padx=(pad, pad), pady=(top, self.h - ls - top + 2 * RP))
+            tk.Frame.configure(self, takefocus=1 if clickable else 0)
+            for w in self._parts:
+                try:
+                    w.configure(cursor="hand2" if clickable else "")
+                except tk.TclError:
+                    pass
+            self._redraw()
+
+        def _redraw(self):
+            st = self.STYLES[self.style]
+            key = ("press" if self.pressed else "hover" if self.hover else "normal") if self.clickable else "normal"
+            fill, border, fg = st[key]
+            self.recolor(bands=_ring_box(self.bgc, fill, border, self.focused and self.clickable))
+            self.lbl.configure(bg=fill, fg=fg)
+            if self.icon:
+                self.ic.icon(self.icon, px(14), self.icon_color or fg, fill)
+
+    class Choice(RoundBox, _Ix):
+        """A row to pick (a suggested model name and its size): white with a 1px border, hover tint, the same focus
+        ring and keys as Button. A long name wraps instead of being cut."""
+        COLORS = {"normal": (C["surface"], C["border_strong"]), "hover": (C["surface2"], C["border_hover"]),
+                  "press": (C["surface3"], C["border_hover"])}
+
+        def __init__(self, parent, text, detail, command):
+            bg = parent.cget("bg")
+            self.bgc, self.command = bg, command
+            super().__init__(parent, radius=px(8) + RP, outer=bg, bands=_ring_box(bg, C["surface"], C["border"], False))
+            b = self.body
+            b.columnconfigure(0, weight=1)
+            self.lbl = tk.Label(b, text=text, font=F["sm"], fg=C["text"], bd=0, padx=0, pady=0, anchor="w",
+                                justify="left")
+            self.det = tk.Label(b, text=detail, font=F["xs"], fg=C["text3"], bd=0, padx=0, pady=0)
+            self._stacked = None
+            self._place(False)
+            self._ix_init(_descendants(self))
+            self._bind_keys(self)
+            b.bind("<Configure>", self._wrap)
+            self._redraw()
+
+        def _place(self, stacked):
+            """The size beside the name, or under it when the row is too narrow for both on one line."""
+            if stacked == self._stacked:
+                return
+            self._stacked = stacked
+            v, e = px(7) + RP, px(12) + RP
+            if stacked:
+                self.lbl.grid(row=0, column=0, columnspan=2, sticky="ew", padx=(e, e), pady=(v, 0))
+                self.det.grid(row=1, column=0, columnspan=2, sticky="w", padx=(e, e), pady=(px(2), v))
+            else:
+                self.lbl.grid(row=0, column=0, columnspan=1, sticky="ew", padx=(e, px(10)), pady=(v, v))
+                self.det.grid(row=0, column=1, columnspan=1, sticky="e", padx=(0, e), pady=0)
+            if not self.det.cget("text"):
+                self.det.grid_remove()
+
+        def _wrap(self, e):
+            full = e.width - 2 * (px(12) + RP)
+            side = self.det.winfo_reqwidth() + px(10) if self.det.cget("text") else 0
+            stacked = F["sm"].measure(self.lbl.cget("text")) > full - side
+            self._place(stacked)
+            self.lbl.configure(wraplength=max(px(120), full - (0 if stacked else side)))
+
+        def _redraw(self):
+            fill, border = self.COLORS["press" if self.pressed else "hover" if self.hover else "normal"]
+            self.recolor(bands=_ring_box(self.bgc, fill, border, self.focused))
+            self.lbl.configure(bg=fill)
+            self.det.configure(bg=fill)
+
+    class VScroll:
+        """Vertical scrolling for a step's body, as in the model list: the thin scrollbar only appears when the
+        content overflows, the wheel scrolls it while the pointer is over it, and keyboard focus scrolls the
+        focused control into view."""
+        def __init__(self, frame, tab):
+            self.frame, self.tab, self.over, self.acc = frame, tab, False, [0]
+            # scroll increment 1px: reveal() scrolls to exact positions (a larger increment snaps the view to it)
+            self.canvas = tk.Canvas(frame, bg=frame.cget("bg"), highlightthickness=0, bd=0, height=1,
+                                    yscrollincrement=1, takefocus=0)
+            self.vsb = ttk.Scrollbar(frame, orient="vertical", command=self.canvas.yview,
+                                     style="Thin.Vertical.TScrollbar")
+            self.canvas.configure(yscrollcommand=self.vsb.set)
+            self.canvas.pack(side="left", fill="both", expand=True)
+            self.inner = tk.Frame(self.canvas, bg=frame.cget("bg"))
+            self.item = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+            self.canvas.bind("<Configure>", self._on_canvas)
+            self.inner.bind("<Configure>", lambda e: self.sync())
+
+        def _on_canvas(self, e):
+            self.canvas.itemconfig(self.item, width=e.width)
+            self.sync()
+
+        def sync(self):
+            h = self.inner.winfo_reqheight()
+            self.canvas.configure(scrollregion=(0, 0, self.canvas.winfo_width(), h))
+            over = h > self.canvas.winfo_height() > 1
+            if over != self.over:
+                self.over = over
+                if over:
+                    self.vsb.pack(side="right", fill="y", padx=(px(8), 0), pady=px(8), before=self.canvas)
+                else:
+                    self.vsb.pack_forget()
+            if not over:
+                self.canvas.yview_moveto(0)
+
+        def contains(self, w):
+            return w is not None and (str(w) + ".").startswith(str(self.frame) + ".")
+
+        def wheel(self, e):
+            if _cur[0] != self.tab or not self.over:
+                return
+            try:
+                if not self.contains(root.winfo_containing(e.x_root, e.y_root)):
+                    return
+            except (tk.TclError, KeyError):
+                return
+            n = _wheel_steps(e, self.acc)
+            if n:
+                self.canvas.yview_scroll(n * px(20), "units")
+            return "break"
+
+        def reveal(self, first, last=None):
+            """Scroll so first..last (widgets inside) are in view; when they don't fit, show the top of first."""
+            def go():
+                try:
+                    if not first.winfo_exists():
+                        return
+                    self.canvas.update_idletasks()   # the new content's size, and whether it now overflows
+                    self.sync()
+                    if not self.over:
+                        return
+                    self.canvas.update_idletasks()   # positions once the scrollbar has narrowed the content
+                    H = self.inner.winfo_reqheight()
+                    if H <= 0:
+                        return
+                    m = px(8)
+                    y0 = self.inner.winfo_rooty()
+                    top = first.winfo_rooty() - y0 - m
+                    end = last if last is not None and last.winfo_ismapped() else first
+                    bot = end.winfo_rooty() - y0 + end.winfo_height() + m
+                    view = self.canvas.winfo_height()
+                    a, b = self.canvas.yview()
+                    if top < a * H or bot - top > view:
+                        self.canvas.yview_moveto(max(0, top) / H)
+                    elif bot > b * H:
+                        self.canvas.yview_moveto((bot - view) / H)
+                except tk.TclError:
+                    pass
+            root.after_idle(go)
+
+    def _wheel_steps(e, acc):
+        """Scroll units for one wheel event: Windows (delta 120), macOS (small deltas), X11 (Button-4/5).
+        acc carries the Windows remainder between events. None for a horizontal swipe (Shift)."""
+        if e.state & 0x1 and e.num not in (4, 5):
+            return None   # Shift-wheel: a horizontal trackpad swipe (macOS) or Shift-scroll
+        if e.num == 4:
+            return -1
+        if e.num == 5:
+            return 1
+        if sys.platform == "darwin":
+            return max(-3, min(3, -e.delta))   # one delta unit is one step; cap momentum bursts
+        # Windows: 120 per notch, precision touchpads send small deltas; accumulate to whole units
+        acc[0] += e.delta
+        k = int(acc[0] / 120)
+        acc[0] -= k * 120
+        return -k
 
     class AutoLabel(tk.Label):
         """A gridded label that takes no space while its text is empty."""
@@ -2338,11 +2555,139 @@ if __name__ == "__main__":
     # Header bar: brand mark + product name, then the numbered step links (the website's header)
     hdr = tk.Frame(root, bg=C["surface"])
     hdr.pack(fill="x")
+    # (the update control's focus ring takes RP around it: the brand row is RP shorter at the top, bottom and right,
+    # so the brand mark and the control's border sit where a 30px row with 20px margins puts them)
     brand = tk.Frame(hdr, bg=C["surface"])
-    brand.pack(fill="x", padx=px(20), pady=(px(10), px(4)))
-    Pic(brand).brand(px(30)).pack(side="left")
-    tk.Label(brand, text="OLSEDG Helper", font=F["brand"], bg=C["surface"], fg=C["text"],
-             bd=0).pack(side="left", padx=(px(10), 0))
+    brand.pack(fill="x", padx=(px(20), px(20) - RP), pady=(px(10) - RP, px(4) - RP))
+    brand.columnconfigure(2, weight=1)
+    brand.rowconfigure(0, minsize=px(30) + 2 * RP)   # the same height with the control on a second row
+    _bm = Pic(brand).brand(px(30))
+    _bm.grid(row=0, column=0)
+    titles = tk.Frame(brand, bg=C["surface"])
+    titles.grid(row=0, column=1, sticky="w", padx=(px(10), 0))
+    tk.Label(titles, text="OLSEDG Helper", font=F["brand"], bg=C["surface"], fg=C["text"],
+             bd=0).grid(row=0, column=0, sticky="nw")
+
+    def _build_date_text():
+        if not BUILD_DATE:
+            return "running from source"
+        try:
+            return "built " + datetime.strptime(BUILD_DATE, "%Y-%m-%d").strftime("%d %b %Y").lstrip("0")
+        except ValueError:
+            return "built " + BUILD_DATE
+    # quiet secondary text on the product name's baseline
+    tk.Label(titles, text=_build_date_text(), font=F["sm"], bg=C["surface"], fg=C["text4"], bd=0).grid(
+        row=0, column=1, sticky="nw", padx=(px(8), 0),
+        pady=(max(0, F["brand"].metrics("ascent") - F["sm"].metrics("ascent")), 0))
+
+    # Update control (top right): checks GitHub, then offers a one-click update
+    upd = HeadAction(brand, lambda: on_update_click())
+    _upd_row = [None]
+
+    def _hdr_fit(e=None):
+        """The update control sits at the right of the brand row; when the brand, the build date and its text do not
+        fit beside each other, it moves to a second header row (nothing is shortened)."""
+        try:
+            avail = brand.winfo_width()
+            if avail <= 1:
+                return
+            need = _bm.winfo_reqwidth() + px(10) + titles.winfo_reqwidth() + px(16) + upd.winfo_reqwidth()
+            row = 0 if need <= avail else 1
+            if row != _upd_row[0]:
+                _upd_row[0] = row
+                if row == 0:
+                    upd.grid(row=0, column=3, columnspan=1, sticky="e", pady=0)
+                else:
+                    upd.grid(row=1, column=0, columnspan=4, sticky="e", pady=(px(2), 0))
+        except tk.TclError:
+            pass
+    upd.grid(row=0, column=3, sticky="e")
+    brand.bind("<Configure>", _hdr_fit)
+    upd.bind("<Configure>", _hdr_fit, add="+")
+
+    def _upd_show(text, style="quiet", icon=None, icon_color=None, clickable=False):
+        upd.show(text, style, icon, icon_color, clickable)
+        root.after_idle(_hdr_fit)
+
+    _upd_show("Checking for updates…")
+    _update_state = {"status": None, "release": None, "busy": False}
+
+    def _show_update_state(result):
+        _update_state.update(status=result["status"], release=result.get("release"))
+        text, style, icon, colour = {
+            "up_to_date": ("Up to date", "quiet", "check", C["success"]),
+            "update_available": ("Update available — click to update", "action", "up", None),
+            "source": ("Running from source", "quiet", None, None),
+            "unknown": ("Couldn't check for updates (click to retry)", "secondary", "refresh", None),
+        }[result["status"]]
+        _upd_show(text, style, icon, colour,
+                  clickable=not _update_state["busy"] and result["status"] in ("up_to_date", "update_available",
+                                                                                "unknown"))
+
+    def check_updates_async():
+        _upd_show("Checking for updates…")
+        def run():
+            result = check_for_update()
+            root.after(0, lambda: _show_update_state(result))
+        Thread(target=run, daemon=True).start()
+
+    def _manual_update(reason):
+        _update_state["busy"] = False
+        _show_update_state({"status": "update_available", "release": _update_state["release"]})
+        if messagebox.askyesno("Update could not be installed",
+                               f"{reason}\n\nOpen the download page to update manually instead?"):
+            webbrowser.open(RELEASES_PAGE)
+
+    def _exit_for_update():
+        # Leave Ollama running: the reopened helper uses it straight away
+        server.should_exit = True
+        root.destroy()
+        os._exit(0)
+
+    def start_update():
+        if any(j.get("status") in ("started", "generating") for j in JOBS.values()):
+            messagebox.showinfo("Generation running",
+                                "A generation is still running. Update the helper after it finishes.")
+            return
+        kind, target = current_install()
+        if kind is None:
+            _manual_update(target); return
+        asset = (_update_state["release"] or {}).get("assets", {}).get(MAC_ASSET if kind == "mac" else WINDOWS_ASSET)
+        if not asset:
+            _manual_update("The new version's file was not found in the release."); return
+        size_mb = (asset.get("size") or 0) / 1024**2
+        if not messagebox.askyesno("Update OLSEDG Helper",
+                                   f"Download and install the new version now (about {size_mb:.0f} MB)?\n\n"
+                                   "The helper will close and reopen by itself when it is done."):
+            return
+        _update_state["busy"] = True
+        _upd_show("Downloading update…", icon="download", icon_color=C["accent"])
+        def progress(fraction):
+            root.after(0, lambda: _upd_show(f"Downloading update… {fraction * 100:.0f}%",
+                                            icon="download", icon_color=C["accent"]))
+        def run():
+            try:
+                if kind == "mac":
+                    command = prepare_mac_update(target, asset, os.getpid(), progress)
+                else:
+                    command = prepare_windows_update(target, asset, progress)
+                root.after(0, lambda: _upd_show("Installing… the helper will reopen",
+                                                icon="progress", icon_color=C["accent"]))
+                launch_detached(command)
+                root.after(800, _exit_for_update)
+            except Exception as ex:
+                reason = f"The update failed: {ex}"   # keep the text: Python clears `ex` after this block
+                root.after(0, lambda: _manual_update(reason))
+        Thread(target=run, daemon=True).start()
+
+    def on_update_click(e=None):
+        if _update_state["busy"]:
+            return
+        if _update_state["status"] == "update_available":
+            start_update()
+        elif _update_state["status"] in ("up_to_date", "unknown"):
+            check_updates_async()
+
     navbar = tk.Frame(hdr, bg=C["surface"])
     navbar.pack(fill="x", padx=px(12), pady=(0, px(6)))
     tk.Frame(root, bg=C["border"], height=1).pack(fill="x")
@@ -2355,6 +2700,7 @@ if __name__ == "__main__":
     def select_tab(i):
         """Show step i (0..2): the step links stand in for notebook tabs."""
         _hide_tip()
+        changed = i != _cur[0]
         for j, t in enumerate(tabs):
             if j != i:
                 t.pack_forget()
@@ -2369,6 +2715,9 @@ if __name__ == "__main__":
             f = None
         if f is not None and any(j != i and (str(f) + ".").startswith(str(t) + ".") for j, t in enumerate(tabs)):
             navs[i].focus_set()
+        # Re-read the installed models each time Manage Models is opened
+        if changed and i == 2:
+            refresh_t3()
 
     def _nav_move(i, d):
         k = (i + d) % len(navs)
@@ -2383,8 +2732,9 @@ if __name__ == "__main__":
         _n.bind("<Right>", lambda e, i=_i: _nav_move(i, 1))
         navs.append(_n)
 
-    def _panel(num, title, desc=None):
-        """A numbered white panel on the grey canvas: head (step number, title, description) and a body."""
+    def _panel(num, title, desc=None, scroll=False):
+        """A numbered white panel on the grey canvas: head (step number, title, description) and a body.
+        scroll: the body scrolls when its content is taller than the window (box.scroll is its VScroll)."""
         box = RoundBox(content, radius=px(16), fill=C["surface"], border=C["border"], outer=C["canvas"])
         head = tk.Frame(box.body, bg=C["surface"])
         head.pack(fill="x", padx=(px(20), px(20) - RP), pady=(px(12), px(10)))
@@ -2404,8 +2754,16 @@ if __name__ == "__main__":
             d.pack(fill="x", pady=(0, px(2)))
             txt.bind("<Configure>", lambda e, d=d: d.configure(wraplength=max(px(100), e.width)))
         tk.Frame(box.body, bg=C["border"], height=1).pack(fill="x")
-        body = tk.Frame(box.body, bg=C["surface"])
-        body.pack(fill="both", expand=True, padx=px(20) - RP, pady=(px(14) - RP, px(16) - RP))
+        if scroll:
+            sf = tk.Frame(box.body, bg=C["surface"])
+            sf.pack(fill="both", expand=True, padx=px(20) - RP, pady=(0, px(2)))
+            box.scroll = VScroll(sf, num - 1)
+            body = tk.Frame(box.scroll.inner, bg=C["surface"])
+            body.pack(fill="x", pady=(px(14) - RP, px(14) - RP))
+        else:
+            box.scroll = None
+            body = tk.Frame(box.body, bg=C["surface"])
+            body.pack(fill="both", expand=True, padx=px(20) - RP, pady=(px(14) - RP, px(16) - RP))
         body.columnconfigure(0, weight=1)
         tabs.append(box)
         return box, head, row, body
@@ -2502,6 +2860,7 @@ if __name__ == "__main__":
                 if _ollama_ok(): ok = True; break
         def u():
             if ok:
+                refresh_t3()   # Ollama may have just started: list its models now
                 t1_stat.set("success", "Ollama is running.",
                             "Proceed to Install Model to choose your LLM.")
             elif _ollama_installed():
@@ -2514,7 +2873,9 @@ if __name__ == "__main__":
         root.after(0, u)
 
     # Tab 2 (Install Model): model picker, download progress bar, and ollama pull integration
-    tab2, _, _, p2 = _panel(2, "Install a Model", "Choose a model for generating synthetic survey responses.")
+    tab2, _, _, p2 = _panel(2, "Install a Model", "Choose a model for generating synthetic survey responses.",
+                            scroll=True)
+    t2_scroll = tab2.scroll
 
     def _field_label(parent, text, row):
         tk.Label(parent, text=text, font=F["label"], fg=C["text2"], bg=C["surface"], bd=0, padx=0,
@@ -2584,14 +2945,60 @@ if __name__ == "__main__":
     t2_stat.grid(row=5, column=0, sticky="ew", padx=RP, pady=(px(12) - RP, 0))
     t2_stat.grid_remove()
 
+    # names that work, offered after a failed Hugging Face download (one row each, then a "more versions" note)
+    t2_sug = tk.Frame(p2, bg=C["surface"])
+    t2_sug.columnconfigure(0, weight=1)
+    t2_sug.grid(row=6, column=0, sticky="ew", pady=(px(8) - RP, 0))
+    t2_sug.grid_remove()
+
     t2_btn = Button(p2, "Install Model", lambda: None, kind="primary", icon="download",
                     widths=("Install Model", "Installing…", "Reinstall"))
-    t2_btn.grid(row=6, column=0, sticky="w", pady=(px(14) - RP, 0))
+    t2_btn.grid(row=7, column=0, sticky="w", pady=(px(14) - RP, 0))
+
+    def _clear_suggestions():
+        for w in t2_sug.winfo_children(): w.destroy()
+        t2_sug.grid_remove()
+
+    def _use_suggested(name):
+        try:   # used from the keyboard: the row goes away, so keep focus on the next step (Install Model)
+            f = root.focus_get()
+        except (tk.TclError, KeyError):
+            f = None
+        refocus = f is not None and (str(f) + ".").startswith(str(t2_sug) + ".")
+        t2_var.set("Other Model")
+        t2_of.grid()
+        t2_ov.set(name)
+        _clear_suggestions()
+        t2_stat.set("note", f"{name} filled in. Click Install Model.")
+        if refocus:
+            t2_btn.focus_set()
+
+    def _show_suggestions(suggestions):
+        _clear_suggestions()
+        suggestions = suggestions or []
+        for i, (name, size) in enumerate(suggestions[:6]):
+            Choice(t2_sug, name, size or "", lambda n=name: _use_suggested(n)).grid(row=i, column=0, sticky="ew")
+        if len(suggestions) > 6:
+            tk.Label(t2_sug, text=f"…and {len(suggestions) - 6} more versions on the model's Hugging Face page.",
+                     font=F["sm"], fg=C["text3"], bg=C["surface"], bd=0, padx=0, pady=0, justify="left",
+                     anchor="w").grid(row=6, column=0, sticky="w", padx=RP, pady=(px(6) - RP, 0))
+        if suggestions:
+            t2_sug.grid()
+
+    # keyboard focus in the step scrolls the focused control into view
+    def _t2_focus(e):
+        if isinstance(e.widget, tk.Misc) and t2_scroll.contains(e.widget) and _cur[0] == 1:
+            t2_scroll.reveal(e.widget)
+    root.bind_all("<FocusIn>", _t2_focus, add="+")
+    for _seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+        root.bind_all(_seq, t2_scroll.wheel, add="+")
+        # the wheel over the closed model picker scrolls the step instead of silently changing the chosen model
+        t2_cb.bind(_seq, lambda e: (t2_scroll.wheel(e), "break")[1])
 
     def _check_installed_async(model_name, callback):
         def run():
             names = [m.get("name", "") for m in _installed_models()]
-            callback(model_name in names)
+            callback(any(model_name_matches(model_name, n) for n in names))
         Thread(target=run, daemon=True).start()
 
     def on_t2_select(e=None):
@@ -2636,6 +3043,7 @@ if __name__ == "__main__":
             t2_stat.set("error", "Please select or enter a model name."); return
 
         t2_btn.config(state="busy", text="Installing…")
+        _clear_suggestions()
         t2_stat.clear()
         t2_pf.grid()
         t2_pg["value"] = 0; t2_pl.config(text="")
@@ -2657,18 +3065,25 @@ if __name__ == "__main__":
                             link="↗  Open SEDG at synthstudy.vercel.app", url="https://synthstudy.vercel.app")
                 t2_btn.config(state="normal", text="Install Model")
                 t2_badge.set("success", "Installed", icon="check"); t2_badge.grid()
+                refresh_t3()   # show the new model in Manage Models
             root.after(0, u)
 
-        def on_err(msg):
+        def on_err(msg, suggestions=None):
             def u():
-                # long request errors (a 280-character ConnectionError) would push the button out of the window
-                detail = msg if len(msg) <= 160 else msg[:157].rstrip() + "…"
-                if detail != msg:
-                    print(f"Error: {msg}", file=sys.stderr)
-                t2_stat.set("error", "Error:", detail)
+                t2_stat.set("error", "Error:", msg)
+                _show_suggestions(suggestions)
                 t2_pf.grid_remove()
                 t2_btn.config(state="normal", text="Install Model")
+                t2_scroll.reveal(t2_stat, t2_btn)   # the message (and the names to pick) in view
             root.after(0, u)
+
+        def short(msg):
+            """A raw request error (a 280-character ConnectionError) is cut to three lines; the full text goes to
+            the log. The helper's own messages are shown whole."""
+            if len(msg) <= 160:
+                return msg
+            print(f"Error: {msg}", file=sys.stderr)
+            return msg[:157].rstrip() + "…"
 
         def run():
             # Ensure Ollama is running before pulling
@@ -2682,12 +3097,25 @@ if __name__ == "__main__":
                 for line in resp.iter_lines():
                     if line:
                         d = json.loads(line)
+                        # Ollama reports a failed download (e.g. a misspelled name) as an
+                        # "error" line inside an HTTP 200 reply, so check every line
+                        if d.get("error"):
+                            root.after(0, lambda: t2_pl.config(text="Checking which versions are available…"))
+                            hf_help = huggingface_tag_help(model, d["error"])
+                            if hf_help:
+                                on_err(*hf_help)
+                            else:
+                                on_err(pull_error_message(model, d["error"]))
+                            return
                         on_p(d.get("status", ""), d.get("total", 0), d.get("completed", 0))
                         if d.get("status") == "success":
                             on_done(); return
-                on_done()
+                if not resp.ok:
+                    on_err(f"Ollama could not download {model} (HTTP {resp.status_code})."); return
+                on_err("The download stopped before it finished. Check your internet "
+                       "connection and click Install Model again.")
             except Exception as ex:
-                on_err(str(ex))
+                on_err(short(str(ex)))
 
         Thread(target=run, daemon=True).start()
 
@@ -2736,7 +3164,7 @@ if __name__ == "__main__":
         _t3_sync()
     t3_list.bind("<Configure>", _t3_on_frame_resize)
 
-    # Mouse wheel scroll: Windows (delta 120), macOS (small deltas) and X11 (Button-4/5), over the list only
+    # Mouse wheel scroll (see _wheel_steps), over the list only
     _t3_acc = [0]
     def _t3_scroll(e):
         if _cur[0] != 2 or not _t3_over[0]:
@@ -2747,20 +3175,7 @@ if __name__ == "__main__":
             return
         if w is None or not (str(w) + ".").startswith(str(t3_canvas_frame) + "."):
             return
-        if e.state & 0x1 and e.num not in (4, 5):
-            return "break"   # Shift-wheel: a horizontal trackpad swipe (macOS) or Shift-scroll
-        if e.num == 4:
-            n = -1
-        elif e.num == 5:
-            n = 1
-        elif sys.platform == "darwin":
-            n = max(-3, min(3, -e.delta))   # one delta unit is one step; cap momentum bursts
-        else:
-            # Windows: 120 per notch, precision touchpads send small deltas; accumulate to whole units
-            _t3_acc[0] += e.delta
-            k = int(_t3_acc[0] / 120)
-            _t3_acc[0] -= k * 120
-            n = -k
+        n = _wheel_steps(e, _t3_acc)
         if n:
             t3_canvas.yview_scroll(n, "units")
         return "break"
@@ -2943,6 +3358,7 @@ if __name__ == "__main__":
     # Startup + window close handler: trigger initial Ollama check and wire WM_DELETE_WINDOW
     Thread(target=do_check, daemon=True).start()
     root.after(800, refresh_t3)
+    root.after(1500, check_updates_async)
 
     def on_close():
         try:
