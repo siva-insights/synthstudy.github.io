@@ -2191,16 +2191,27 @@ if __name__ == "__main__":
             self._bind_keys(self)
             self.show("")
 
+        @staticmethod
+        def _metrics(style, clickable):
+            font = F["sm"] if style == "quiet" else F["btn_sm"]
+            # plain text sits on the header's right margin; a button's border does
+            pad = (px(10) if style != "quiet" else px(8) if clickable else 0) + RP
+            return font, pad
+
+        @classmethod
+        def width_for(cls, text, style="quiet", icon=None, clickable=False):
+            """The width show() gives the control for these arguments, without showing them."""
+            font, pad = cls._metrics(style, clickable)
+            return font.measure(text) + 2 * pad + (px(14) + px(4) if icon else 0)
+
         def show(self, text, style="quiet", icon=None, icon_color=None, clickable=False):
             self.style, self.icon, self.icon_color, self.clickable = style, icon, icon_color, clickable
             self.disabled = not clickable
             if self.disabled:
                 self.pressed = False
-            font = F["sm"] if style == "quiet" else F["btn_sm"]
+            font, pad = self._metrics(style, clickable)
             ls = font.metrics("linespace")
             top = max(0, (self.h - ls) // 2) + RP
-            # plain text sits on the header's right margin; a button's border does
-            pad = (px(10) if style != "quiet" else px(8) if clickable else 0) + RP
             self.lbl.configure(text=text, font=font)
             if icon:
                 self.ic.grid(row=0, column=0, padx=(pad - px(2), px(6)))
@@ -2227,13 +2238,17 @@ if __name__ == "__main__":
 
     class Choice(RoundBox, _Ix):
         """A row to pick (a suggested model name and its size): white with a 1px border, hover tint, the same focus
-        ring and keys as Button. A long name wraps instead of being cut."""
+        ring and keys as Button. A long name wraps instead of being cut. Rows given the same group list share one
+        layout: when any row's size no longer fits beside its name, every row puts its size under the name."""
         COLORS = {"normal": (C["surface"], C["border_strong"]), "hover": (C["surface2"], C["border_hover"]),
                   "press": (C["surface3"], C["border_hover"])}
 
-        def __init__(self, parent, text, detail, command):
+        def __init__(self, parent, text, detail, command, group=None):
             bg = parent.cget("bg")
             self.bgc, self.command = bg, command
+            self.group = group if group is not None else []
+            self.group.append(self)
+            self._full = None
             super().__init__(parent, radius=px(8) + RP, outer=bg, bands=_ring_box(bg, C["surface"], C["border"], False))
             b = self.body
             b.columnconfigure(0, weight=1)
@@ -2254,7 +2269,8 @@ if __name__ == "__main__":
             self._stacked = stacked
             v, e = px(7) + RP, px(12) + RP
             if stacked:
-                self.lbl.grid(row=0, column=0, columnspan=2, sticky="ew", padx=(e, e), pady=(v, 0))
+                self.lbl.grid(row=0, column=0, columnspan=2, sticky="ew", padx=(e, e),
+                              pady=(v, 0 if self.det.cget("text") else v))
                 self.det.grid(row=1, column=0, columnspan=2, sticky="w", padx=(e, e), pady=(px(2), v))
             else:
                 self.lbl.grid(row=0, column=0, columnspan=1, sticky="ew", padx=(e, px(10)), pady=(v, v))
@@ -2262,12 +2278,17 @@ if __name__ == "__main__":
             if not self.det.cget("text"):
                 self.det.grid_remove()
 
+        def _side(self):
+            return self.det.winfo_reqwidth() + px(10) if self.det.cget("text") else 0
+
         def _wrap(self, e):
-            full = e.width - 2 * (px(12) + RP)
-            side = self.det.winfo_reqwidth() + px(10) if self.det.cget("text") else 0
-            stacked = F["sm"].measure(self.lbl.cget("text")) > full - side
-            self._place(stacked)
-            self.lbl.configure(wraplength=max(px(120), full - (0 if stacked else side)))
+            self._full = e.width - 2 * (px(12) + RP)
+            rows = [c for c in self.group if c._full is not None and c.winfo_exists()]
+            # (a row without a size only wraps its name: it never needs the stacked layout)
+            stacked = any(c._side() and F["sm"].measure(c.lbl.cget("text")) > c._full - c._side() for c in rows)
+            for c in rows:
+                c._place(stacked)
+                c.lbl.configure(wraplength=max(px(120), c._full - (0 if stacked else c._side())))
 
         def _redraw(self):
             fill, border = self.COLORS["press" if self.pressed else "hover" if self.hover else "normal"]
@@ -2342,7 +2363,13 @@ if __name__ == "__main__":
                         return
                     m = px(8)
                     y0 = self.inner.winfo_rooty()
-                    top = first.winfo_rooty() - y0 - m
+                    ftop = first.winfo_rooty()
+                    # the margin above first stops at the bottom of whatever is above it, so the view never
+                    # starts partway through a line of text
+                    above = [w.winfo_rooty() + w.winfo_height() for w in first.master.winfo_children()
+                             if w is not first and w.winfo_ismapped()
+                             and w.winfo_rooty() + w.winfo_height() <= ftop]
+                    top = max([ftop - m] + above) - y0
                     end = last if last is not None and last.winfo_ismapped() else first
                     bot = end.winfo_rooty() - y0 + end.winfo_height() + m
                     view = self.canvas.winfo_height()
@@ -2566,7 +2593,7 @@ if __name__ == "__main__":
     titles = tk.Frame(brand, bg=C["surface"])
     titles.grid(row=0, column=1, sticky="w", padx=(px(10), 0))
     tk.Label(titles, text="OLSEDG Helper", font=F["brand"], bg=C["surface"], fg=C["text"],
-             bd=0).grid(row=0, column=0, sticky="nw")
+             bd=0, padx=0, pady=0).grid(row=0, column=0, sticky="nw")
 
     def _build_date_text():
         if not BUILD_DATE:
@@ -2575,23 +2602,40 @@ if __name__ == "__main__":
             return "built " + datetime.strptime(BUILD_DATE, "%Y-%m-%d").strftime("%d %b %Y").lstrip("0")
         except ValueError:
             return "built " + BUILD_DATE
-    # quiet secondary text on the product name's baseline
-    tk.Label(titles, text=_build_date_text(), font=F["sm"], bg=C["surface"], fg=C["text4"], bd=0).grid(
-        row=0, column=1, sticky="nw", padx=(px(8), 0),
-        pady=(max(0, F["brand"].metrics("ascent") - F["sm"].metrics("ascent")), 0))
+    # quiet secondary line under the product name: the brand row's right side stays free for the update control
+    tk.Label(titles, text=_build_date_text(), font=F["xs"], bg=C["surface"], fg=C["text4"], bd=0, padx=0,
+             pady=0).grid(row=1, column=0, sticky="nw")
 
     # Update control (top right): checks GitHub, then offers a one-click update
     upd = HeadAction(brand, lambda: on_update_click())
     _upd_row = [None]
 
+    # what the update control can show: (text, style, icon, icon colour, clickable)
+    _UPD_STATES = {
+        "checking": ("Checking for updates…", "quiet", None, None, False),
+        "up_to_date": ("Up to date", "quiet", "check", C["success"], True),
+        "update_available": ("Update available — click to update", "action", "up", None, True),
+        "source": ("Running from source", "quiet", None, None, False),
+        "unknown": ("Couldn't check for updates (click to retry)", "secondary", "refresh", None, True),
+        "downloading": ("Downloading update… 100%", "quiet", "download", C["accent"], False),
+        "installing": ("Installing… the helper will reopen", "quiet", "progress", C["accent"], False),
+    }
+
+    def _upd_widest():
+        """The widest the update control gets in this run (a source run only ever shows two states), so the header
+        picks its rows once and keeps its height whatever the check returns."""
+        keys = ("checking", "source") if not BUILD_COMMIT else _UPD_STATES
+        return max(HeadAction.width_for(t, st, ic, ck) for t, st, ic, _c, ck in (_UPD_STATES[k] for k in keys))
+
     def _hdr_fit(e=None):
-        """The update control sits at the right of the brand row; when the brand, the build date and its text do not
-        fit beside each other, it moves to a second header row (nothing is shortened)."""
+        """The update control sits at the right of the brand row; when the brand, the build date and the control's
+        widest text do not fit beside each other, it sits on a second header row (nothing is shortened)."""
         try:
             avail = brand.winfo_width()
             if avail <= 1:
                 return
-            need = _bm.winfo_reqwidth() + px(10) + titles.winfo_reqwidth() + px(16) + upd.winfo_reqwidth()
+            need = (_bm.winfo_reqwidth() + px(10) + titles.winfo_reqwidth() + px(16)
+                    + max(upd.winfo_reqwidth(), _upd_widest()))
             row = 0 if need <= avail else 1
             if row != _upd_row[0]:
                 _upd_row[0] = row
@@ -2614,12 +2658,7 @@ if __name__ == "__main__":
 
     def _show_update_state(result):
         _update_state.update(status=result["status"], release=result.get("release"))
-        text, style, icon, colour = {
-            "up_to_date": ("Up to date", "quiet", "check", C["success"]),
-            "update_available": ("Update available — click to update", "action", "up", None),
-            "source": ("Running from source", "quiet", None, None),
-            "unknown": ("Couldn't check for updates (click to retry)", "secondary", "refresh", None),
-        }[result["status"]]
+        text, style, icon, colour, _ck = _UPD_STATES[result["status"]]
         _upd_show(text, style, icon, colour,
                   clickable=not _update_state["busy"] and result["status"] in ("up_to_date", "update_available",
                                                                                 "unknown"))
@@ -2976,8 +3015,10 @@ if __name__ == "__main__":
     def _show_suggestions(suggestions):
         _clear_suggestions()
         suggestions = suggestions or []
+        group = []   # one layout for the whole list
         for i, (name, size) in enumerate(suggestions[:6]):
-            Choice(t2_sug, name, size or "", lambda n=name: _use_suggested(n)).grid(row=i, column=0, sticky="ew")
+            Choice(t2_sug, name, size or "", lambda n=name: _use_suggested(n), group).grid(row=i, column=0,
+                                                                                            sticky="ew")
         if len(suggestions) > 6:
             tk.Label(t2_sug, text=f"…and {len(suggestions) - 6} more versions on the model's Hugging Face page.",
                      font=F["sm"], fg=C["text3"], bg=C["surface"], bd=0, padx=0, pady=0, justify="left",
