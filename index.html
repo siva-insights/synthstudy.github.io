@@ -653,7 +653,7 @@
     <div class="section" id="secLlmSetup">
       <h2>LLM Setup</h2>
       <label>
-        <input type="radio" name="llmProviderType" value="local" onchange="toggleLlmProviderSections(); updateInputEstimate(); scheduleLocalThinkingCheck(0);">
+        <input type="radio" name="llmProviderType" value="local" onchange="toggleLlmProviderSections(); updateInputEstimate(); scheduleLocalThinkingCheck(0); refreshInstalledLocalModels(true);">
         Run LLM in Local Machine
         <span class="tooltip">?
           <span class="tooltip-text">
@@ -691,12 +691,12 @@
       <div class="download-grid">
         <a class="download-card" href="https://github.com/siva-insights/synthstudy.github.io/releases/download/latest/OLSEDG-Helper-mac.zip" download>
           <div class="download-title">Download OLSEDG Helper for Mac</div>
-          <div class="download-subtitle">Released: July 07, 2026</div>
+          <div class="download-subtitle" id="macHelperReleased">Latest version</div>
         </a>
 
         <a class="download-card" href="https://github.com/siva-insights/synthstudy.github.io/releases/download/latest/OLSEDG-Helper.exe" download>
           <div class="download-title">Download OLSEDG Helper for Windows</div>
-          <div class="download-subtitle">Released: July 07, 2026</div>
+          <div class="download-subtitle" id="windowsHelperReleased">Latest version</div>
         </a>
         </a>
       </div>
@@ -749,6 +749,7 @@
         <option value="other">Other Model</option>
       </select>
       <input type="text" id="modelChoiceOther" name="modelChoiceOther" placeholder="Enter model name (e.g. llama3.2:1b)" oninput="updateInputEstimate(); scheduleLocalThinkingCheck();" hidden>
+      <div id="localModelsNote" class="model-capability-info"></div>
       <div id="modelChoiceCapability" class="model-capability-info"></div>
       <!-- Reasoning (thinking) for local models: shown once the OLSEDG Helper reports what the model supports -->
       <div id="localThinkingSection" hidden>
@@ -1525,6 +1526,88 @@ Important rules:
       const value = document.getElementById("modelChoice")?.value || "";
       return value === "other" ? (document.getElementById("modelChoiceOther")?.value.trim() || "") : value;
     }
+
+    // Local model menu: the models installed on this computer (as the OLSEDG Helper reports them) come first,
+    // then the recommended list minus anything already installed. Without the helper the menu stays as it was.
+    let _localRecommendedModels = null;
+    let _localModelsCheckedAt = 0;
+
+    async function refreshInstalledLocalModels(force = false) {
+      const select = document.getElementById("modelChoice");
+      if (!select) return;
+      if (document.querySelector('input[name="llmProviderType"]:checked')?.value !== "local") return;
+      if (!force && Date.now() - _localModelsCheckedAt < 5000) return;
+      _localModelsCheckedAt = Date.now();
+      if (!_localRecommendedModels) {
+        _localRecommendedModels = [...select.options].map(o => o.value).filter(v => v && v !== "other");
+      }
+      let installed = null;   // null: helper not reachable or Ollama not running
+      try {
+        const response = await fetch("http://localhost:8000/check-model/_");
+        const data = await response.json();
+        if (data.ollama_running && Array.isArray(data.installed_models)) {
+          installed = data.installed_models
+            .filter(name => !/embed/i.test(name))   // embedding models can't write answers
+            .sort((a, b) => a.localeCompare(b));
+        }
+      } catch (_) { /* helper not running */ }
+      renderLocalModelOptions(installed);
+    }
+
+    function renderLocalModelOptions(installed) {
+      const select = document.getElementById("modelChoice");
+      const note = document.getElementById("localModelsNote");
+      const previous = select.value;
+      const isInstalled = name => (installed || []).some(n => n === name || n === `${name}:latest`);
+      const option = value => `<option value="${escapeHTML(value)}">${escapeHTML(value)}</option>`;
+      let html = '<option value="">Select a model</option>';
+      if (installed && installed.length) {
+        html += `<optgroup label="Installed on this computer">${installed.map(option).join("")}</optgroup>`;
+        const notInstalled = _localRecommendedModels.filter(name => !isInstalled(name));
+        if (notInstalled.length) {
+          html += `<optgroup label="Recommended (install in OLSEDG Helper first)">${notInstalled.map(option).join("")}</optgroup>`;
+        }
+      } else {
+        html += _localRecommendedModels.map(option).join("");
+      }
+      html += '<option value="other">Other Model</option>';
+      select.innerHTML = html;
+      const values = [...select.options].map(o => o.value);
+      const kept = [previous, `${previous}:latest`].find(value => previous && values.includes(value)) || "";
+      select.value = kept;
+      if (kept !== previous) {   // the chosen model was uninstalled: clear it, as if chosen by hand
+        updateInputEstimate(); updateModelCapabilityDisplay("modelChoice"); toggleOtherModelInput("modelChoice"); scheduleLocalThinkingCheck(0);
+      }
+      const refresh = ' <a href="#" onclick="refreshInstalledLocalModels(true); return false;">Refresh list</a>';
+      note.innerHTML = installed === null
+        ? "Open the OLSEDG Helper to see the models installed on this computer at the top of this list." + refresh
+        : installed.length === 0
+          ? "No models are installed yet. Install one in the OLSEDG Helper (2. Install Model)." + refresh
+          : `${installed.length} model${installed.length === 1 ? "" : "s"} installed on this computer, listed first.` + refresh;
+    }
+
+    // "Released:" dates on the helper download cards come from the GitHub release the build publishes,
+    // so they change by themselves with every new helper build ("Latest version" if GitHub can't be reached)
+    async function showHelperReleaseDates() {
+      try {
+        const response = await fetch("https://api.github.com/repos/siva-insights/synthstudy.github.io/releases/tags/latest");
+        if (!response.ok) return;
+        const assets = (await response.json()).assets || [];
+        const show = (elementId, assetName) => {
+          const asset = assets.find(a => a.name === assetName);
+          const element = document.getElementById(elementId);
+          if (!asset?.updated_at || !element) return;
+          element.textContent = "Released: " + new Date(asset.updated_at)
+            .toLocaleDateString("en-US", { month: "long", day: "2-digit", year: "numeric" });
+        };
+        show("macHelperReleased", "OLSEDG-Helper-mac.zip");
+        show("windowsHelperReleased", "OLSEDG-Helper.exe");
+      } catch (_) { /* offline: keep "Latest version" */ }
+    }
+    window.addEventListener("load", showHelperReleaseDates);
+
+    // Coming back to the browser (for example after installing a model in the helper) refreshes the list
+    window.addEventListener("focus", () => refreshInstalledLocalModels());
 
     // Reasoning (thinking) for local models: the OLSEDG Helper asks Ollama what the chosen model supports
     let _localThinkingSeq = 0;
@@ -2323,6 +2406,7 @@ Important rules:
           ✅ Setup complete. OLSEDG Helper is running, Ollama is available, and <b>${escapeHTML(modelName)}</b> is ready to use.
         `;
         updateLocalThinkingOptions();
+        refreshInstalledLocalModels(true);
     
       } catch (error) {
         statusBox.innerHTML = `
