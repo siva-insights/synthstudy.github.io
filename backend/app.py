@@ -1356,27 +1356,28 @@ def download_result(job_id: str):
 # tkinter GUI entry point
 if __name__ == "__main__":
     import tkinter as tk
+    import tkinter.font as tkfont
     from tkinter import ttk, messagebox
     import webbrowser
 
     PORT = 8000
     OLLAMA_BASE = "http://localhost:11434"
 
-    # Color palette
+    # Color palette: the SEDG website's design tokens (index.html :root)
     C = {
-        "bg":      "#f1f5f9",   # page background
-        "card":    "#ffffff",   # card / tab content
-        "blue":    "#1e40af",   # primary / header
-        "blue2":   "#1d4ed8",   # button hover
-        "sky":     "#93c5fd",   # header muted text
-        "green":   "#16a34a",   # success
-        "green_bg":"#f0fdf4",   # success badge bg
-        "red":     "#dc2626",   # error
-        "red_bg":  "#fef2f2",   # error badge bg
-        "text":    "#1e293b",   # primary text
-        "muted":   "#64748b",   # secondary text
-        "border":  "#e2e8f0",   # subtle border
-        "row":     "#f8fafc",   # alternate row bg
+        "canvas":   "#f4f5f7",  "surface":  "#ffffff",  "surface2": "#f9fafb",  "surface3": "#f2f4f7",
+        "border":   "#e4e7ec",  "border_strong": "#d0d5dd",  "border_hover": "#b6bdc8",
+        "control":  "#848d9e",  "control_hover": "#667085",          # form-control borders (>= 3:1)
+        "text":     "#101828",  "text2": "#344054",  "text3": "#475467",  "text4": "#667085",
+        "accent":   "#2346c4",  "accent_hover": "#1d3aa6",  "accent_press": "#182f88",
+        "accent_soft": "#eef3fd",  "accent_soft2": "#dde6fb",  "accent_border": "#b9cbf5",
+        "ring":     "#cad3f1",  # the site's focus ring, rgba(35, 70, 196, 0.24) over white
+        "success":  "#067647",  "success_bg": "#ecfdf3",  "success_border": "#abefc6",
+        "danger":   "#b42318",  "danger_bg": "#fef3f2",  "danger_border": "#fecdca",
+        "danger_hover_border": "#fda29b",  "danger_press": "#fee4e2",
+        "info":     "#1d3aa6",  "info_bg": "#eef3fd",  "info_border": "#b9cbf5",
+        "tip":      "#101828",  "tip_text": "#f2f4f7",
+        "disabled_text": "#98a2b3",
     }
 
     # Model list / sizes
@@ -1454,18 +1455,910 @@ if __name__ == "__main__":
     server = uvicorn.Server(config)
     Thread(target=server.run, daemon=True).start()
 
-    # Window + header setup: root window, header bar, notebook widget and shared button helpers
-    root = tk.Tk()
-    root.title("OLSEDG Helper")
-    root.geometry("500x460")
-    root.resizable(True, True)
-    root.configure(bg=C["bg"])
+    # Drawing kit: anti-aliased shapes rendered in memory (no image files), so rounded corners, icons and the brand
+    # mark look the same on macOS, Windows and Linux (Tk canvases are not anti-aliased on Windows or X11)
+    _IMG = {}
 
-    # Header bar
-    hdr = tk.Frame(root, bg=C["blue"], height=46)
-    hdr.pack(fill="x"); hdr.pack_propagate(False)
-    tk.Label(hdr, text="OLSEDG Helper", bg=C["blue"], fg="white",
-             font=("Helvetica", 14, "bold")).pack(side="left", padx=(16, 6))
+    def _rgb(c):
+        return int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16)
+
+    def _rrect(x0, y0, x1, y1, r):
+        """Inside test for a filled rounded rectangle."""
+        def inside(x, y):
+            if x < x0 or x > x1 or y < y0 or y > y1:
+                return False
+            dx = max(x0 + r - x, 0, x - (x1 - r))
+            dy = max(y0 + r - y, 0, y - (y1 - r))
+            return dx * dx + dy * dy <= r * r
+        return inside
+
+    def _stroke(points, w):
+        """Inside test for a polyline stroked with round caps and joins."""
+        hw = w / 2.0
+        hw2 = hw * hw
+        segs = list(zip(points, points[1:]))
+        bx0 = min(p[0] for p in points) - hw; bx1 = max(p[0] for p in points) + hw
+        by0 = min(p[1] for p in points) - hw; by1 = max(p[1] for p in points) + hw
+        def inside(x, y):
+            if x < bx0 or x > bx1 or y < by0 or y > by1:
+                return False
+            for (ax, ay), (bx, by) in segs:
+                vx, vy = bx - ax, by - ay
+                ll = vx * vx + vy * vy
+                t = 0.0 if ll == 0 else max(0.0, min(1.0, ((x - ax) * vx + (y - ay) * vy) / ll))
+                dx, dy = ax + t * vx - x, ay + t * vy - y
+                if dx * dx + dy * dy <= hw2:
+                    return True
+            return False
+        return inside
+
+    def _ring(cx, cy, r, w):
+        lo, hi = max(r - w / 2.0, 0) ** 2, (r + w / 2.0) ** 2
+        return lambda x, y: lo <= (x - cx) ** 2 + (y - cy) ** 2 <= hi
+
+    def _disc(cx, cy, r):
+        return lambda x, y: (x - cx) ** 2 + (y - cy) ** 2 <= r * r
+
+    def _bezier(p0, p1, p2, p3, n=10):
+        out = []
+        for i in range(n + 1):
+            t = i / float(n); u = 1 - t
+            out.append((u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0],
+                        u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]))
+        return out
+
+    def _raster(key, w, h, bg, layers, ss=None):
+        """Render layers [(colour, inside(x, y))] over bg into a cached PhotoImage, supersampled 4x4 at 100-125%
+        and 2x2 from 150% (device pixels are fine enough there; the pure-Python cost grows with S squared)."""
+        img = _IMG.get(key)
+        if img is not None:
+            return img
+        if ss is None:
+            ss = 4 if S < 1.5 else 2
+        bgc = _rgb(bg)
+        cols = [(_rgb(c), f) for c, f in reversed(layers)]
+        offs = [(i + 0.5) / ss for i in range(ss)]
+        n = ss * ss
+        rows = []
+        for py in range(h):
+            row = []
+            for pxl in range(w):
+                r = g = b = 0
+                for oy in offs:
+                    y = py + oy
+                    for ox in offs:
+                        x = pxl + ox
+                        c = bgc
+                        for col, f in cols:
+                            if f(x, y):
+                                c = col
+                                break
+                        r += c[0]; g += c[1]; b += c[2]
+                row.append("#%02x%02x%02x" % ((r + n // 2) // n, (g + n // 2) // n, (b + n // 2) // n))
+            rows.append("{" + " ".join(row) + "}")
+        img = tk.PhotoImage(master=root, width=w, height=h)
+        img.put(" ".join(rows), to=(0, 0))
+        _IMG[key] = img
+        return img
+
+    def _icon_shapes(name, x0, y0, size):
+        """Stroke icons on a 24-unit grid (the website's icon set), placed at (x0, y0) with the given size, as
+        geometry: ("line", points, width) | ("ring", cx, cy, r, width) | ("disc", cx, cy, r)."""
+        k = size / 24.0
+        P = lambda pts: [(x0 + a * k, y0 + b * k) for a, b in pts]
+        W = lambda w: max(1.0, w * k)
+        L = []
+        if name == "check":
+            L.append(("line", P([(5, 12.5), (9.5, 17), (19, 7.5)]), W(2.4)))
+        elif name == "alert":
+            L.append(("ring", x0 + 12 * k, y0 + 12 * k, 9 * k, W(2.2)))
+            L.append(("line", P([(12, 7.5), (12, 12.5)]), W(2.2)))
+            L.append(("disc", x0 + 12 * k, y0 + 16.4 * k, W(2.2) / 2 + 0.15))
+        elif name == "progress":
+            for a, b in [((12, 3), (12, 6)), ((12, 18), (12, 21)), ((4.6, 4.6), (6.7, 6.7)),
+                         ((17.3, 17.3), (19.4, 19.4)), ((3, 12), (6, 12)), ((18, 12), (21, 12)),
+                         ((4.6, 19.4), (6.7, 17.3)), ((17.3, 6.7), (19.4, 4.6))]:
+                L.append(("line", P([a, b]), W(2)))
+        elif name == "refresh":
+            import math
+            arc = [(12 + 8.2 * math.cos(math.radians(a)), 12 + 8.2 * math.sin(math.radians(a)))
+                   for a in range(20, 316, 8)] + [(12 + 8.2 * math.cos(math.radians(315)),
+                                                  12 + 8.2 * math.sin(math.radians(315)))]
+            L.append(("line", P(arc + [(21, 9.6)]), W(2)))
+            L.append(("line", P([(21, 4.2), (21, 9.6), (15.6, 9.6)]), W(2)))
+        elif name == "download":
+            L.append(("line", P([(12, 4), (12, 15)]), W(2)))
+            L.append(("line", P([(7, 10.5), (12, 15.5), (17, 10.5)]), W(2)))
+            L.append(("line", P([(5, 20), (19, 20)]), W(2)))
+        elif name == "box":
+            L.append(("line", P([(12, 2.8), (20.2, 7.3), (20.2, 16.7), (12, 21.2), (3.8, 16.7),
+                                 (3.8, 7.3), (12, 2.8)]), W(1.9)))
+            L.append(("line", P([(4.2, 7.5), (12, 12), (19.8, 7.5)]), W(1.9)))
+            L.append(("line", P([(12, 12), (12, 21)]), W(1.9)))
+        elif name == "chevron":
+            L.append(("line", P([(6, 9), (12, 15), (18, 9)]), W(2.4)))
+        return L
+
+    def _shape_fn(sh):
+        """Inside test for one shape from _icon_shapes / _brand_shapes."""
+        if sh[0] == "line":
+            return _stroke(sh[1], sh[2])
+        if sh[0] == "ring":
+            return _ring(*sh[1:])
+        return _disc(*sh[1:])
+
+    def _icon_layers(name, x0, y0, size, color):
+        return [(color, _shape_fn(sh)) for sh in _icon_shapes(name, x0, y0, size)]
+
+    def _icon(name, size, color, bg):
+        return _raster(("icon", name, size, color, bg), size, size, bg, _icon_layers(name, 0, 0, size, color))
+
+    def _tile(name, size, tile_fill, color, bg, radius=8, icon=16, tile_border=None):
+        """The website's status tile: a rounded square with a centred icon."""
+        s, r, i = px(size), px(radius), px(icon)
+        layers = []
+        if tile_border:
+            layers.append((tile_border, _rrect(0, 0, s, s, r)))
+            layers.append((tile_fill, _rrect(1, 1, s - 1, s - 1, max(r - 1, 0))))
+        else:
+            layers.append((tile_fill, _rrect(0, 0, s, s, r)))
+        layers += _icon_layers(name, (s - i) / 2.0, (s - i) / 2.0, i, color) if name else []
+        return _raster(("tile", name, s, r, i, tile_fill, color, bg, tile_border), s, s, bg, layers)
+
+    def _brand_shapes(size):
+        """SEDG brand mark: two overlapping people (32-unit viewBox) as [(colour, shape)], over a blue rounded square
+        of radius 9 units."""
+        k = size / 32.0
+        P = lambda pts: [(a * k, b * k) for a, b in pts]
+        p1 = _bezier((6.5, 24.5), (7.7, 21.3), (9.9, 19.7), (12.5, 19.7)) + \
+            _bezier((12.5, 19.7), (15.1, 19.7), (17.3, 21.3), (18.5, 24.5))[1:]
+        p2 = _bezier((19.5, 19.7), (22.1, 19.7), (24.3, 21.3), (25.5, 24.5))
+        return [("#ffffff", ("ring", 12.5 * k, 13 * k, 4.2 * k, 2 * k)),
+                (C["accent_border"], ("ring", 19.5 * k, 13 * k, 4.2 * k, 2 * k)),
+                ("#ffffff", ("line", P(p1), 2 * k)),
+                (C["accent_border"], ("line", P(p2), 2 * k))]
+
+    def _brand_mark(size):
+        layers = [(C["accent"], _rrect(0, 0, size, size, 9 * size / 32.0))]
+        layers += [(c, _shape_fn(sh)) for c, sh in _brand_shapes(size)]
+        return _raster(("brand", size), size, size, C["surface"], layers)
+
+    # macOS: Tk 8.6 photo images have no HiDPI support (one image pixel per point, upscaled 2x on Retina), but Aqua
+    # anti-aliases canvas items at device resolution. So there, the brand mark and the icon tiles are canvas items;
+    # Windows and X11 canvases are not anti-aliased, so they keep the supersampled images.
+    VEC = sys.platform == "darwin"
+
+    def _cv_create(cv, kind, coords, **opts):
+        """canvas.create_<kind> with the coordinates as one Tcl list: tkinter's cross-thread call path crashes on
+        argument lists longer than 64 (a smooth rounded square has 80 coordinates)."""
+        return cv.tk.call(cv._w, "create", kind, tuple(coords), *cv._options(opts))
+
+    def _cv_rrect(cv, x0, y0, x1, y1, r, color):
+        import math
+        pts = []
+        for cx, cy, a0 in ((x1 - r, y0 + r, -90), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180)):
+            for i in range(10):
+                a = math.radians(a0 + i * 10)
+                pts += [cx + r * math.cos(a), cy + r * math.sin(a)]
+        _cv_create(cv, "polygon", pts, fill=color, outline="")
+
+    def _cv_shape(cv, sh, color):
+        """Draw one shape from _icon_shapes / _brand_shapes; returns the item id."""
+        if sh[0] == "line":
+            return _cv_create(cv, "line", [c for p in sh[1] for c in p], fill=color, width=sh[2], capstyle="round",
+                              joinstyle="round")
+        elif sh[0] == "ring":
+            cx, cy, r, w = sh[1:]
+            return cv.create_oval(cx - r, cy - r, cx + r, cy + r, outline=color, width=w)
+        else:
+            cx, cy, r = sh[1:]
+            return cv.create_oval(cx - r, cy - r, cx + r, cy + r, fill=color, outline="")
+
+    class Pic(tk.Canvas if VEC else tk.Label):
+        """An icon tile or the brand mark: canvas items on macOS, a supersampled image elsewhere. Exact size."""
+        def __init__(self, parent, **kw):
+            bg = parent.cget("bg")
+            if VEC:
+                tk.Canvas.__init__(self, parent, bg=bg, bd=0, highlightthickness=0, width=1, height=1,
+                                   takefocus=0, **kw)
+            else:
+                tk.Label.__init__(self, parent, bg=bg, bd=0, padx=0, pady=0, takefocus=0, **kw)
+
+        def tile(self, name, size, tile_fill, color, bg, radius=8, icon=16, tile_border=None, text=None,
+                 font=None):
+            if not VEC:
+                kw = {"text": text, "compound": "center", "font": font, "fg": color} if text else {}
+                self.configure(image=_tile(name, size, tile_fill, color, bg, radius, icon, tile_border), bg=bg, **kw)
+                return self
+            s, r, i = px(size), px(radius), px(icon)
+            self.delete("all")
+            self.configure(width=s, height=s, bg=bg)
+            if tile_border:
+                _cv_rrect(self, 0, 0, s, s, r, tile_border)
+                _cv_rrect(self, 1, 1, s - 1, s - 1, max(r - 1, 0), tile_fill)
+            else:
+                _cv_rrect(self, 0, 0, s, s, r, tile_fill)
+            for sh in (_icon_shapes(name, (s - i) / 2.0, (s - i) / 2.0, i) if name else []):
+                _cv_shape(self, sh, color)
+            if text:
+                self.create_text(s / 2.0, s / 2.0, text=text, font=font, fill=color, anchor="center")
+            return self
+
+        def icon(self, name, size, color, bg):
+            """A bare stroke icon (button, badge): drawn once as tagged items, recoloured in place."""
+            if not VEC:
+                self.configure(image=_icon(name, size, color, bg), bg=bg)
+                return self
+            if getattr(self, "_ic_key", None) != (name, size):
+                self._ic_key = (name, size)
+                self.delete("all")
+                self.configure(width=size, height=size)
+                for sh in _icon_shapes(name, 0, 0, size):
+                    self.addtag_withtag("ring" if sh[0] == "ring" else "fill", _cv_shape(self, sh, color))
+            self.itemconfigure("fill", fill=color)
+            self.itemconfigure("ring", outline=color)
+            self.configure(bg=bg)
+            return self
+
+        def brand(self, size):
+            if not VEC:
+                self.configure(image=_brand_mark(size))
+                return self
+            self.delete("all")
+            self.configure(width=size, height=size)
+            _cv_rrect(self, 0, 0, size, size, 9 * size / 32.0, C["accent"])
+            for c, sh in _brand_shapes(size):
+                _cv_shape(self, sh, c)
+            return self
+
+    def _corner(r, bands, outer, which):
+        """One corner of a rounded box made of nested bands [(inset, colour), ...], outermost first."""
+        ox = r if which in ("tr", "br") else 0
+        oy = r if which in ("bl", "br") else 0
+        d = 2 * r
+        layers = []
+        for inset, color in bands:
+            f = _rrect(inset, inset, d - inset, d - inset, max(r - inset, 0))
+            layers.append((color, lambda x, y, f=f: f(x + ox, y + oy)))
+        return _raster(("corner", r, bands, outer, which), r, r, outer, layers)
+
+    def _descendants(w):
+        out = [w]
+        for c in w.winfo_children():
+            out.extend(_descendants(c))
+        return out
+
+    # Widget kit: rounded boxes, buttons, step links, fields, badges, status cards and a progress bar, built from
+    # Frames and Labels with explicit colours (tk.Button ignores colours on macOS; ttk themes differ per platform)
+    class RoundBox(tk.Frame):
+        """A rounded box whose size follows its content. self.body spans the box; anti-aliased corner images and
+        edge lines are laid over the body's edges. The box is a set of nested bands [(inset, colour), ...],
+        outermost first, the last one being the fill: e.g. a focus ring, a gap, a border and the fill.
+        Simple boxes give fill / border / bw instead; recolor() changes them, or the bands, or outer (the colour
+        behind the corners)."""
+        def __init__(self, parent, radius, fill=None, border=None, outer=None, bw=1, bands=None):
+            outer = outer or parent.cget("bg")
+            super().__init__(parent, bg=outer, bd=0, highlightthickness=0, takefocus=0)
+            self.r, self.outer = radius, outer
+            self._simple = (fill, border or fill, bw)
+            self.bands = tuple(bands) if bands else self._bands(*self._simple)
+            self.body = tk.Frame(self, bg=self.fill, bd=0, highlightthickness=0, takefocus=0)
+            self.body.grid(row=0, column=0, rowspan=3, columnspan=3, sticky="nsew")
+            self.columnconfigure(1, weight=1)
+            self.rowconfigure(1, weight=1)
+            self._corners = {}
+            for k, (row, col, st) in {"tl": (0, 0, "nw"), "tr": (0, 2, "ne"),
+                                       "bl": (2, 0, "sw"), "br": (2, 2, "se")}.items():
+                lb = tk.Label(self, bd=0, highlightthickness=0, padx=0, pady=0, takefocus=0, bg=outer)
+                lb.grid(row=row, column=col, sticky=st)
+                self._corners[k] = lb
+            self._lines = []
+            self._paint()
+
+        @staticmethod
+        def _bands(fill, border, bw):
+            return ((0, border), (bw, fill)) if bw and border != fill else ((0, fill),)
+
+        @property
+        def fill(self):
+            return self.bands[-1][1]
+
+        def _paint(self):
+            tk.Frame.configure(self, bg=self.outer)
+            self.body.configure(bg=self.fill)
+            for k, lb in self._corners.items():
+                lb.configure(image=_corner(self.r, self.bands, self.outer, k), bg=self.outer)
+            # straight edges: one line per band and side, offset by the band's inset
+            need = []
+            for (off, color), (nxt, _) in zip(self.bands, self.bands[1:]):
+                if nxt > off:
+                    t = nxt - off
+                    need += [(0, 1, "new", {"pady": (off, 0)}, {"height": t, "width": 1}, color),
+                             (2, 1, "sew", {"pady": (0, off)}, {"height": t, "width": 1}, color),
+                             (1, 0, "nsw", {"padx": (off, 0)}, {"width": t, "height": 1}, color),
+                             (1, 2, "nse", {"padx": (0, off)}, {"width": t, "height": 1}, color)]
+            while len(self._lines) < len(need):
+                self._lines.append(tk.Frame(self, bd=0, highlightthickness=0, takefocus=0))
+            for fr, spec in zip(self._lines, need + [None] * (len(self._lines) - len(need))):
+                if spec is None:
+                    fr.grid_remove()
+                    continue
+                row, col, st, pad, size, color = spec
+                fr.configure(bg=color, **size)
+                fr.grid(row=row, column=col, sticky=st, **pad)
+
+        def recolor(self, fill=None, border=None, outer=None, bw=None, bands=None):
+            if bands is None:
+                f, b, w = self._simple
+                self._simple = (fill or f, border or b, w if bw is None else bw)
+                bands = self._bands(*self._simple)
+            bands = tuple(bands)
+            if bands != self.bands or (outer and outer != self.outer):
+                self.bands, self.outer = bands, outer or self.outer
+                self._paint()
+
+    IX_TAG = "OlsedgHover"
+
+    class _Ix:
+        """Pointer and keyboard behaviour shared by the custom controls: hover, press, focus, disabled."""
+        def _ix_init(self, parts, cursor="hand2"):
+            self.hover = self.pressed = self.focused = self.disabled = self.busy = False
+            self._parts = parts
+            for w in parts:
+                w._ix = self
+                if IX_TAG not in w.bindtags():
+                    w.bindtags((IX_TAG,) + tuple(w.bindtags()))
+                try:
+                    w.configure(cursor=cursor)
+                except tk.TclError:
+                    pass
+
+        def _set_hover(self, on):
+            if on != self.hover:
+                self.hover = on
+                self._redraw()
+
+        def _check_hover(self):
+            try:
+                if not self.winfo_exists():
+                    return
+                w = self.winfo_containing(*self.winfo_pointerxy())
+            except (tk.TclError, KeyError):
+                w = None
+            self._set_hover(w is not None and (str(w) + ".").startswith(str(self) + "."))
+
+        def _press(self, on):
+            if self.disabled and on:
+                return
+            if on != self.pressed:
+                self.pressed = on
+                self._redraw()
+
+        def _set_focus(self, on):
+            self.focused = on
+            self._redraw()
+
+        def _key_activate(self, e=None):
+            if self.disabled:
+                return "break"
+            self._press(True)
+            root.after(110, lambda s=self: s.winfo_exists() and s._press(False))   # root's: survives destroy
+            self.invoke()
+            return "break"
+
+        def _bind_keys(self, widget):
+            widget.configure(takefocus=1)
+            for seq in ("<Return>", "<KP_Enter>", "<space>"):
+                widget.bind(seq, self._key_activate)
+            widget.bind("<FocusIn>", lambda e: self._set_focus(True))
+            widget.bind("<FocusOut>", lambda e: self._set_focus(False))
+
+        def invoke(self):
+            if not self.disabled and self.command:
+                self.command()
+
+    def _ix_event(e, kind):
+        o = getattr(e.widget, "_ix", None)
+        if o is None:
+            return
+        try:
+            if kind == "enter":
+                o._set_hover(True)
+            elif kind == "leave":
+                root.after(15, o._check_hover)   # root's: a list rebuild can destroy o
+            elif kind == "press":
+                o._press(True)
+            elif kind == "release":
+                was = o.pressed
+                o._press(False)
+                # hit-test against the whole control: the release goes to the part that got the press (text, icon)
+                x = e.x + e.widget.winfo_rootx() - o.winfo_rootx()
+                y = e.y + e.widget.winfo_rooty() - o.winfo_rooty()
+                inside = 0 <= x < o.winfo_width() and 0 <= y < o.winfo_height()
+                if was and inside:
+                    o.invoke()
+        except tk.TclError:
+            pass
+
+    # Button colours per kind and state: (fill, border, text)
+    BTN = {
+        "primary": {
+            "normal": (C["accent"], C["accent"], "#ffffff"),
+            "hover": (C["accent_hover"], C["accent_hover"], "#ffffff"),
+            "press": (C["accent_press"], C["accent_press"], "#ffffff"),
+            "busy": (C["accent_soft2"], C["accent_border"], C["accent"]),
+            "disabled": ("#a7b5e7", "#a7b5e7", "#ffffff"),
+        },
+        "secondary": {
+            "normal": (C["surface"], C["border_strong"], C["text2"]),
+            "hover": (C["surface2"], C["border_hover"], C["text"]),
+            "press": (C["surface3"], C["border_hover"], C["text"]),
+            "busy": (C["surface3"], C["border_strong"], C["text3"]),
+            "disabled": (C["surface"], C["border"], C["disabled_text"]),
+        },
+        "danger": {
+            "normal": (C["surface"], C["danger_border"], C["danger"]),
+            "hover": (C["danger_bg"], C["danger_hover_border"], C["danger"]),
+            "press": (C["danger_press"], C["danger_hover_border"], C["danger"]),
+            "busy": (C["danger_bg"], C["danger_border"], C["danger"]),
+            "disabled": (C["surface"], C["border"], C["disabled_text"]),
+        },
+    }
+
+    class Button(RoundBox, _Ix):
+        """Rounded button: primary (solid accent), secondary (white, border) or danger (quiet, red text).
+        Keyboard: Tab to focus (2px accent ring), Return or Space to press. state: normal | disabled | busy."""
+        def __init__(self, parent, text, command=None, kind="secondary", size="md", icon=None, widths=()):
+            bg = parent.cget("bg")
+            self.kind, self.icon, self.bgc, self.command = kind, icon, bg, command
+            self.h = px(38) if size == "md" else px(32)
+            self.font = F["btn"] if size == "md" else F["btn_sm"]
+            self.isz = px(16) if size == "md" else px(14)
+            fill, border, fg = BTN[kind]["normal"]
+            super().__init__(parent, radius=px(8) + RP, outer=bg, bands=self._ring_bands(fill, border))
+            fb = self.body
+            pad = px(14) + RP if size == "md" else px(11) + RP
+            ls = self.font.metrics("linespace")
+            top = max(0, (self.h - ls) // 2) + RP
+            self.lbl = tk.Label(fb, text=text, font=self.font, bd=0, padx=0, pady=0, bg=fill, fg=fg)
+            self.ic = None
+            if icon:
+                self.ic = Pic(fb)
+                self.ic.grid(row=0, column=0)
+            self.lbl.grid(row=0, column=1 if icon else 0, pady=(top, self.h - ls - top + 2 * RP))
+            self._pad = pad
+            self._wmax = max((self.font.measure(t) for t in widths), default=0)
+            self._layout()
+            self._ix_init(_descendants(self))
+            self._bind_keys(self)
+            self._redraw()
+
+        def _layout(self):
+            """Side padding. With reserved label widths the button keeps one size and its content stays centred."""
+            extra = max(0, self._wmax - self.font.measure(self.lbl.cget("text")))
+            lead, pad = extra // 2, self._pad
+            if self.ic:
+                self.ic.grid_configure(padx=(pad - px(2) + lead, px(7)))
+                self.lbl.grid_configure(padx=(0, pad + extra - lead))
+            else:
+                self.lbl.grid_configure(padx=(pad + lead, pad + extra - lead))
+
+        def _key(self):
+            if self.busy:
+                return "busy"
+            if self.disabled:
+                return "disabled"
+            if self.pressed:
+                return "press"
+            return "hover" if self.hover else "normal"
+
+        def _ring_bands(self, fill, border, focused=False):
+            """Focus ring (2px accent, 1px gap) around a 1px border and the fill."""
+            return ((0, C["accent"] if focused else self.bgc), (px(2), self.bgc), (RP, border), (RP + 1, fill))
+
+        def _redraw(self):
+            fill, border, fg = BTN[self.kind][self._key()]
+            self.recolor(bands=self._ring_bands(fill, border, self.focused))
+            self.lbl.configure(bg=fill, fg=fg)
+            if self.ic:
+                self.ic.icon(self.icon, self.isz, fg, fill)
+
+        def configure(self, cnf=None, **kw):
+            kw.update(cnf or {})
+            if "text" in kw:
+                self.lbl.configure(text=kw.pop("text"))
+                self._layout()
+            if "command" in kw:
+                self.command = kw.pop("command")
+            if "state" in kw:
+                st = kw.pop("state")
+                self.busy, self.disabled = st == "busy", st in ("disabled", "busy")
+                if self.disabled:
+                    self.pressed = False
+                tk.Frame.configure(self, takefocus=0 if self.disabled else 1)
+                cur = "watch" if self.busy else ("" if self.disabled else "hand2")
+                for w in self._parts:
+                    try:
+                        w.configure(cursor=cur)
+                    except tk.TclError:
+                        pass
+                self._redraw()
+            if kw:
+                return tk.Frame.configure(self, **kw)
+        config = configure
+
+    class NavStep(RoundBox, _Ix):
+        """The website's numbered step link: number chip + label; the current step is accent-tinted."""
+        def __init__(self, parent, num, text, command):
+            bg = parent.cget("bg")
+            self.bgc, self.command, self.current = bg, command, False
+            super().__init__(parent, radius=px(8), fill=bg, border=bg, outer=bg, bw=px(2))
+            h = px(36)
+            ls = F["nav"].metrics("linespace")
+            self.num = num
+            self.chip = Pic(self.body)
+            self.chip.grid(row=0, column=0, padx=(px(8), px(7)))
+            self.lbl = tk.Label(self.body, text=text, font=F["nav"], bd=0, padx=0, pady=0)
+            self.lbl.grid(row=0, column=1, padx=(0, px(10)), pady=((h - ls) // 2, h - ls - (h - ls) // 2))
+            self._ix_init(_descendants(self))
+            self._bind_keys(self)
+            self._redraw()
+
+        def set_current(self, on):
+            self.current = on
+            self._redraw()
+
+        def _redraw(self):
+            if self.current:
+                fill, fg, chip, chip_fg = C["accent_soft"], C["accent"], C["accent"], "#ffffff"
+            elif self.hover or self.pressed:
+                fill, fg, chip, chip_fg = C["surface3"], C["text"], C["border"], C["text2"]
+            else:
+                fill, fg, chip, chip_fg = self.bgc, C["text3"], C["surface3"], C["text3"]
+            self.recolor(fill=fill, border=C["accent"] if self.focused else fill)
+            self.chip.tile(None, 20, chip, chip_fg, fill, radius=6, text=str(self.num), font=F["chip"])
+            self.lbl.configure(bg=fill, fg=fg)
+
+    class Field(RoundBox, _Ix):
+        """The website's form control frame: 8px radius, control-border, hover border, accent focus ring."""
+        def __init__(self, parent):
+            bg = parent.cget("bg")
+            self.bgc, self.command = bg, None
+            super().__init__(parent, radius=px(8) + RP, outer=bg,
+                             bands=((0, bg), (RP, C["control"]), (RP + 1, C["surface"])))
+            self.inner = self.body
+
+        def attach(self, widget, cursor):
+            self._ix_init(_descendants(self), cursor=cursor)
+            # a press anywhere in the box (its padding included) focuses the control, as on the web
+            for w in _descendants(self):
+                if w is not widget:
+                    w.bind("<ButtonPress-1>", lambda e: self._focus_from(widget, e), add="+")
+            widget.bind("<FocusIn>", lambda e: self._set_focus(True), add="+")
+            widget.bind("<FocusOut>", lambda e: self._set_focus(False), add="+")
+            self._redraw()
+
+        def _focus_from(self, widget, e):
+            try:
+                widget.focus_set()
+                if isinstance(widget, tk.Entry):
+                    widget.icursor(widget.index(f"@{e.x_root - widget.winfo_rootx()}"))
+                    widget.selection_clear()
+            except tk.TclError:
+                pass
+            return "break"
+
+        def _redraw(self):
+            # focus: the site's ring (1px accent outside the accent border, then a soft 3px halo)
+            if self.focused:
+                bands = ((0, C["ring"]), (RP - 1, C["accent"]), (RP + 1, C["surface"]))
+            else:
+                bands = ((0, self.bgc), (RP, C["control_hover"] if self.hover else C["control"]),
+                         (RP + 1, C["surface"]))
+            self.recolor(bands=bands)
+
+    class Badge(RoundBox):
+        """Small status badge (download size, installed)."""
+        KINDS = {"neutral": (C["surface3"], C["border"], C["text3"]),
+                 "success": (C["success_bg"], C["success_border"], C["success"])}
+
+        def __init__(self, parent):
+            bg = parent.cget("bg")
+            super().__init__(parent, radius=px(6), fill=C["surface3"], border=C["border"], outer=bg)
+            self.ic = Pic(self.body)
+            self.lbl = tk.Label(self.body, font=F["sm_m"], bd=0, padx=0, pady=0)
+            self.lbl.grid(row=0, column=1, padx=px(8), pady=px(3))
+
+        def set(self, kind, text, icon=None):
+            fill, border, fg = self.KINDS[kind]
+            self.recolor(fill=fill, border=border)
+            self.lbl.configure(text=text, bg=fill, fg=fg)
+            if icon:
+                self.ic.icon(icon, px(13), fg, fill)
+                self.ic.grid(row=0, column=0, padx=(px(7), 0))
+                self.lbl.grid_configure(padx=(px(5), px(8)))
+            else:
+                self.ic.grid_remove()
+                self.lbl.grid_configure(padx=px(8))
+
+    class StatusCard(RoundBox):
+        """The website's status card: a tinted, bordered box with an icon tile, a title, a detail line and an
+        optional link. Hidden while empty (the owner grids it once; clear() / set() hide and show it)."""
+        KINDS = {"success": (C["success_bg"], C["success_border"], C["success"], "check"),
+                 "error": (C["danger_bg"], C["danger_border"], C["danger"], "alert"),
+                 "progress": (C["info_bg"], C["info_border"], C["info"], "progress")}
+
+        def __init__(self, parent):
+            bg = parent.cget("bg")
+            super().__init__(parent, radius=px(10), fill=C["surface2"], border=C["border"], outer=bg)
+            b = self.body
+            self.url = None
+            self.tile = Pic(b)
+            # the text column starts px(2) in, so title, detail and the link's words (inside its 2px focus ring) align
+            self.tile.grid(row=0, column=0, rowspan=3, sticky="n", padx=(px(12), px(8)), pady=(px(12), 0))
+            ls = F["body_b"].metrics("linespace")
+            self.title = tk.Label(b, font=F["body_b"], justify="left", anchor="w", bd=0, padx=0, pady=0)
+            self.title.grid(row=0, column=1, sticky="ew", padx=(px(2), px(14)),
+                            pady=(px(12) + max(0, (px(28) - ls) // 2), 0))
+            self.detail = tk.Label(b, font=F["sm"], justify="left", anchor="w", bd=0, padx=0, pady=0)
+            self.detail.grid(row=1, column=1, sticky="ew", padx=(px(2), px(14)), pady=(px(3), 0))
+            # link: the arrow and the words are separate labels, so only the words are underlined (as on the web)
+            self.link = tk.Frame(b, bd=0, takefocus=1, highlightthickness=px(2), highlightcolor=C["accent"],
+                                 highlightbackground=C["surface"], bg=C["surface"], cursor="hand2")
+            self.link_arrow = tk.Label(self.link, font=F["sm"], bd=0, padx=0, pady=0, cursor="hand2",
+                                       fg=C["accent"], bg=C["surface"])
+            self.link_text = tk.Label(self.link, font=F["sm_link"], bd=0, padx=0, pady=0, cursor="hand2",
+                                      fg=C["accent"], bg=C["surface"])
+            self.link_arrow.pack(side="left")
+            self.link_text.pack(side="left")
+            self.link.grid(row=2, column=1, sticky="w", padx=(0, px(14)), pady=(px(4), 0))
+            b.rowconfigure(3, minsize=px(12))
+            b.columnconfigure(1, weight=1)
+            self.link.bind("<Return>", self._open)
+            self.link.bind("<space>", self._open)
+            for lb in (self.link_arrow, self.link_text):
+                lb.bind("<Button-1>", self._open)
+                lb.bind("<Enter>", lambda e: self._link_fg(C["accent_press"]))
+                lb.bind("<Leave>", lambda e: self._link_fg(C["accent"]))
+            b.bind("<Configure>", self._wrap)
+
+        def _link_fg(self, color):
+            self.link_arrow.configure(fg=color)
+            self.link_text.configure(fg=color)
+
+        def _open(self, e=None):
+            if self.url:
+                webbrowser.open(self.url)
+            return "break"
+
+        def _wrap(self, e=None):
+            wl = max(px(120), self.body.winfo_width() - px(12 + 28 + 10 + 14))
+            self.title.configure(wraplength=wl)
+            self.detail.configure(wraplength=wl)
+
+        def set(self, kind, title, detail="", link="", url=None):
+            # the website's .preview-box: white card, 1px status border, status-tinted tile, neutral title
+            fill, border, fg, icon = self.KINDS[kind]
+            sf = C["surface"]
+            self.recolor(fill=sf, border=border)
+            self.tile.tile(icon, 28, fill, fg, sf)
+            self.title.configure(text=title, fg=C["text"], bg=sf)
+            self.detail.configure(text=detail, fg=C["text2"], bg=sf)
+            if detail:
+                self.detail.grid()
+            else:
+                self.detail.grid_remove()
+            self.url = url
+            arrow, sep, words = link.partition("  ")
+            if not sep:
+                arrow, words = "", link
+            self.link.configure(bg=sf, highlightbackground=sf)
+            self.link_arrow.configure(text=arrow + sep, bg=sf)
+            self.link_text.configure(text=words, bg=sf)
+            if link:
+                self.link.grid()
+            else:
+                self.link.grid_remove()
+            if self.body.winfo_width() <= 1:
+                w = self.master.winfo_width()
+                wl = max(px(120), (w if w > 1 else px(460)) - px(12 + 28 + 10 + 14 + 8))
+                self.title.configure(wraplength=wl)
+                self.detail.configure(wraplength=wl)
+            self.grid()
+
+        def clear(self):
+            self.title.configure(text="")
+            self.url = None
+            self.grid_remove()
+
+    class AutoLabel(tk.Label):
+        """A gridded label that takes no space while its text is empty."""
+        def configure(self, cnf=None, **kw):
+            r = tk.Label.configure(self, cnf, **kw)
+            if "text" in kw:
+                if kw["text"]:
+                    self.grid()
+                else:
+                    self.grid_remove()
+            return r
+        config = configure
+
+    class Progress(tk.Canvas):
+        """Determinate 8px progress bar (rounded track + accent fill); bar["value"] = 0..100 like ttk.Progressbar."""
+        def __init__(self, parent):
+            self.bgc = parent.cget("bg")
+            self.h = px(8)
+            super().__init__(parent, height=self.h, bg=self.bgc, highlightthickness=0, bd=0, takefocus=0)
+            self.v = 0
+            self.bind("<Configure>", lambda e: self._draw())
+
+        def _cap(self, side, color, bg):
+            h = self.h
+            f = _rrect(0, 0, h, h, h / 2.0)
+            ox = h / 2.0 if side == "r" else 0
+            return _raster(("cap", h, side, color, bg), h // 2, h, bg, [(color, lambda x, y: f(x + ox, y))])
+
+        def _draw(self):
+            self.delete("all")
+            w, h, r = self.winfo_width(), self.h, self.h // 2
+            if w <= h:
+                return
+            if VEC:   # macOS: round-capped lines, anti-aliased at Retina resolution (see Pic)
+                self.create_line(r, h / 2.0, w - r, h / 2.0, width=h, capstyle="round", fill=C["border"])
+                if self.v > 0:
+                    fw = max(h, int(round(w * self.v / 100.0)))
+                    self.create_line(r, h / 2.0, fw - r, h / 2.0, width=h, capstyle="round", fill=C["accent"])
+                return
+            self.create_rectangle(r, 0, w - r, h, fill=C["border"], width=0)
+            self.create_image(0, 0, anchor="nw", image=self._cap("l", C["border"], self.bgc))
+            self.create_image(w - r, 0, anchor="nw", image=self._cap("r", C["border"], self.bgc))
+            if self.v <= 0:
+                return
+            fw = max(h, int(round(w * self.v / 100.0)))
+            self.create_rectangle(r, 0, fw - r, h, fill=C["accent"], width=0)
+            self.create_image(0, 0, anchor="nw", image=self._cap("l", C["accent"], self.bgc))
+            self.create_image(fw - r, 0, anchor="nw",
+                              image=self._cap("r", C["accent"], self.bgc if fw >= w else C["border"]))
+
+        def __setitem__(self, key, value):
+            if key != "value":
+                return tk.Canvas.__setitem__(self, key, value)
+            self.v = max(0, min(100, value))
+            self._draw()
+
+        def __getitem__(self, key):
+            return self.v if key == "value" else tk.Canvas.__getitem__(self, key)
+
+    # Window + header setup: root window, white header with the brand mark and the numbered step links
+    # Windows: declare DPI awareness before Tk starts (Tk reads the screen dpi for its scaling), so display
+    # scaling gives sharp text and a real S instead of a bitmap-stretched window. System-aware (1), not
+    # per-monitor: WM_DPICHANGED is not handled.
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            except Exception:
+                ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+    root = tk.Tk()
+    if sys.platform == "darwin":
+        try:   # keep the title bar and native dialogs light when macOS is in dark mode (Tk 8.6.10+)
+            root.tk.call("::tk::unsupported::MacWindowStyle", "appearance", root._w, "aqua")
+        except tk.TclError:
+            pass
+    root.title("OLSEDG Helper")
+    root.resizable(True, True)
+    root.configure(bg=C["canvas"])
+
+    # Scale: Windows display scaling raises Tk's dpi; pixel paddings follow it. macOS works in points already.
+    if sys.platform == "darwin":
+        S = 1.0
+    else:
+        try:
+            S = max(1.0, round(root.winfo_fpixels("1i") / 96.0 * 4) / 4.0)
+        except tk.TclError:
+            S = 1.0
+
+    def px(n):
+        return int(round(n * S))
+
+    RP = px(3)   # room around a control for its focus ring
+
+    # Fonts: Inter when installed, else the platform UI font (Segoe UI / San Francisco / a Linux sans)
+    _fams = set(tkfont.families(root))
+    FAM = next((f for f in ("Inter", "Inter Variable") if f in _fams), None)
+    if FAM is None:
+        if sys.platform == "win32":
+            FAM = "Segoe UI" if "Segoe UI" in _fams else None
+        elif sys.platform != "darwin":
+            FAM = next((f for f in ("Noto Sans", "Liberation Sans", "DejaVu Sans", "Cantarell", "Ubuntu")
+                        if f in _fams), None)
+    SEMI = next((f for f in ((FAM + " SemiBold", FAM + " Semibold") if FAM else ()) if f in _fams), None)
+
+    def _font(size, weight="normal", underline=False):
+        """weight: normal | semi | bold. Semibold uses the family's Semibold face when there is one."""
+        if weight == "semi" and SEMI:
+            return tkfont.Font(root=root, family=SEMI, size=-px(size), weight="normal", underline=underline)
+        w = "normal" if weight == "normal" else "bold"
+        if FAM:
+            return tkfont.Font(root=root, family=FAM, size=-px(size), weight=w, underline=underline)
+        f = tkfont.nametofont("TkDefaultFont").copy()
+        f.configure(size=-px(size), weight=w, underline=underline, slant="roman")
+        return f
+
+    F = {
+        "brand": _font(16, "bold"), "h": _font(17, "semi"), "body": _font(14), "body_b": _font(14, "semi"),
+        "label": _font(14, "semi"), "sm": _font(13), "sm_m": _font(12, "semi"), "sm_link": _font(13, underline=True),
+        "xs": _font(12), "btn": _font(14, "semi"), "btn_sm": _font(13, "semi"), "nav": _font(14),
+        "chip": _font(11, "bold"), "chip_lg": _font(14, "semi"), "tip": _font(11, "bold"),
+    }
+    root.option_add("*Font", F["body"])
+    root.option_add("*TCombobox*Listbox.font", F["body"])
+    root.option_add("*TCombobox*Listbox.background", C["surface"])
+    root.option_add("*TCombobox*Listbox.foreground", C["text"])
+    root.option_add("*TCombobox*Listbox.selectBackground", C["accent_soft2"])
+    root.option_add("*TCombobox*Listbox.selectForeground", C["accent_press"])
+    root.option_add("*TCombobox*Listbox.borderWidth", px(12))
+    root.option_add("*TCombobox*Listbox.relief", "flat")
+    root.option_add("*TCombobox*Listbox.selectBorderWidth", 0)
+    root.option_add("*TCombobox*Listbox.highlightThickness", 0)
+    root.option_add("*TCombobox*Listbox.activeStyle", "none")
+
+    for _seq, _kind in (("<Enter>", "enter"), ("<Leave>", "leave"),
+                        ("<ButtonPress-1>", "press"), ("<ButtonRelease-1>", "release")):
+        root.bind_class(IX_TAG, _seq, lambda e, k=_kind: _ix_event(e, k))
+
+    W0, H0, WMIN, HMIN = 600, 630, 500, 620   # HMIN: the tallest step state at the minimum width
+
+    # ttk styles: clam honours colours on every platform; the combobox sits borderless inside a Field
+    sty = ttk.Style(); sty.theme_use("clam")
+    try:
+        if VEC:   # macOS: an image element would be 1x on Retina; clam's own arrow is drawn at device resolution
+            # (clam insets it by 3px per side: arrowsize 16 draws a 9x5 triangle, the site's chevron size)
+            raise tk.TclError("vector arrow")
+        _chev = _raster(("chev", px(30)), px(30), px(16), C["surface"],
+                        _icon_layers("chevron", px(2), 0, px(16), C["text4"]))
+        sty.element_create("Chevron.downarrow", "image", _chev)
+        _arrow = "Chevron.downarrow"
+    except tk.TclError:
+        _arrow = "Combobox.downarrow"
+    for _name, _fg in (("Field.TCombobox", C["text"]), ("Placeholder.TCombobox", C["text4"])):
+        sty.layout(_name, [("Combobox.field", {"sticky": "nswe", "children": [
+            (_arrow, {"side": "right", "sticky": ""}),
+            ("Combobox.padding", {"expand": "1", "sticky": "nswe", "children": [
+                ("Combobox.textarea", {"sticky": "nswe"})]})]})])
+        sty.configure(_name, fieldbackground=C["surface"], background=C["surface"], foreground=_fg,
+                      bordercolor=C["surface"], lightcolor=C["surface"], darkcolor=C["surface"],
+                      arrowcolor=C["text4"], arrowsize=px(16), selectbackground=C["surface"], selectforeground=_fg,
+                      padding=(px(11), px(9), px(4), px(9)), insertwidth=0)
+        sty.map(_name, fieldbackground=[("readonly", "focus", C["surface"]), ("readonly", C["surface"])],
+                foreground=[("readonly", "focus", _fg), ("readonly", _fg)],
+                selectbackground=[("readonly", "focus", C["surface"])],
+                selectforeground=[("readonly", "focus", _fg)],
+                background=[("active", C["surface"]), ("pressed", C["surface"])],
+                bordercolor=[("focus", C["surface"])], lightcolor=[("focus", C["surface"])])
+    sty.configure("ComboboxPopdownFrame", background=C["surface"], bordercolor=C["border_strong"],
+                  relief="solid", borderwidth=1)
+    sty.layout("Thin.Vertical.TScrollbar", [("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
+        ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+    sty.configure("Thin.Vertical.TScrollbar", troughcolor=C["surface"], background=C["border_strong"],
+                  bordercolor=C["surface"], lightcolor=C["border_strong"], darkcolor=C["border_strong"],
+                  gripcount=0, arrowsize=px(8), relief="flat", borderwidth=0)
+    sty.map("Thin.Vertical.TScrollbar",
+            background=[("pressed", C["control"]), ("active", C["border_hover"])],
+            lightcolor=[("pressed", C["control"]), ("active", C["border_hover"])],
+            darkcolor=[("pressed", C["control"]), ("active", C["border_hover"])])
+
+    # Header bar: brand mark + product name, then the numbered step links (the website's header)
+    hdr = tk.Frame(root, bg=C["surface"])
+    hdr.pack(fill="x")
+    brand = tk.Frame(hdr, bg=C["surface"])
+    brand.pack(fill="x", padx=px(20), pady=(px(10), px(4)))
+    Pic(brand).brand(px(30)).pack(side="left")
+    tk.Label(brand, text="OLSEDG Helper", font=F["brand"], bg=C["surface"], fg=C["text"],
+             bd=0).pack(side="left", padx=(px(10), 0))
 
     def _build_date_text():
         if not BUILD_DATE:
@@ -1474,27 +2367,40 @@ if __name__ == "__main__":
             return "built " + datetime.strptime(BUILD_DATE, "%Y-%m-%d").strftime("%d %b %Y").lstrip("0")
         except ValueError:
             return "built " + BUILD_DATE
-    tk.Label(hdr, text=_build_date_text(), bg=C["blue"], fg=C["sky"],
-             font=("Helvetica", 9)).pack(side="left", pady=(4, 0))
+    tk.Label(brand, text=_build_date_text(), font=F["sm"], bg=C["surface"], fg=C["text3"],
+             bd=0).pack(side="left", padx=(px(8), 0), pady=(px(3), 0))
 
-    # Update control (top right): checks GitHub, then offers a one-click update
-    upd_lbl = tk.Label(hdr, text="Checking for updates…", bg=C["blue"], fg=C["sky"],
-                       font=("Helvetica", 9), cursor="hand2")
-    upd_lbl.pack(side="right", padx=14)
+    # Update control (right of the brand row): a quiet status line, or a primary button when an update exists
+    upd_lbl = tk.Label(brand, text="Checking for updates…", font=F["sm"], bg=C["surface"], fg=C["text3"],
+                       bd=0, cursor="hand2")
+    upd_lbl.pack(side="right")
+    upd_btn = Button(brand, "Update available", lambda: on_update_click(), kind="primary", size="sm",
+                     icon="download", widths=("Update available", "Downloading… 100%", "Installing…"))
     _update_state = {"status": None, "release": None, "busy": False}
+
+    def _update_text():
+        """What the update control currently says (the button's label while it is shown)."""
+        return upd_btn.lbl.cget("text") if _update_state["status"] == "update_available" else upd_lbl.cget("text")
 
     def _show_update_state(result):
         _update_state.update(status=result["status"], release=result.get("release"))
+        if result["status"] == "update_available":
+            upd_lbl.pack_forget()
+            upd_btn.config(state="normal", text="Update available")
+            upd_btn.pack(side="right")
+            return
+        upd_btn.pack_forget()
         text, colour = {
-            "up_to_date": ("✓ Up to date", "#bbf7d0"),
-            "update_available": ("⬆ Update available — click to update", "#fde68a"),
-            "source": ("Running from source", C["sky"]),
-            "unknown": ("Couldn't check for updates (click to retry)", C["sky"]),
+            "up_to_date": ("✓ Up to date", C["success"]),
+            "source": ("Running from source", C["text3"]),
+            "unknown": ("Couldn't check for updates (click to retry)", C["text3"]),
         }[result["status"]]
         upd_lbl.config(text=text, fg=colour)
+        upd_lbl.pack(side="right")
 
     def check_updates_async():
-        upd_lbl.config(text="Checking for updates…", fg=C["sky"])
+        upd_btn.pack_forget()
+        upd_lbl.config(text="Checking for updates…", fg=C["text3"]); upd_lbl.pack(side="right")
         def run():
             result = check_for_update()
             root.after(0, lambda: _show_update_state(result))
@@ -1504,7 +2410,7 @@ if __name__ == "__main__":
         _update_state["busy"] = False
         _show_update_state({"status": "update_available", "release": _update_state["release"]})
         if messagebox.askyesno("Update could not be installed",
-                               f"{reason}\n\nOpen the download page to update manually instead?"):
+                               f"{reason}\n\nOpen the download page to update manually instead?", parent=root):
             webbrowser.open(RELEASES_PAGE)
 
     def _exit_for_update():
@@ -1516,7 +2422,7 @@ if __name__ == "__main__":
     def start_update():
         if any(j.get("status") in ("started", "generating") for j in JOBS.values()):
             messagebox.showinfo("Generation running",
-                                "A generation is still running. Update the helper after it finishes.")
+                                "A generation is still running. Update the helper after it finishes.", parent=root)
             return
         kind, target = current_install()
         if kind is None:
@@ -1527,18 +2433,19 @@ if __name__ == "__main__":
         size_mb = (asset.get("size") or 0) / 1024**2
         if not messagebox.askyesno("Update OLSEDG Helper",
                                    f"Download and install the new version now (about {size_mb:.0f} MB)?\n\n"
-                                   "The helper will close and reopen by itself when it is done."):
+                                   "The helper will close and reopen by itself when it is done.", parent=root):
             return
         _update_state["busy"] = True
+        upd_btn.config(state="busy", text="Downloading… 0%")
         def progress(fraction):
-            root.after(0, lambda: upd_lbl.config(text=f"Downloading update… {fraction * 100:.0f}%", fg="#fde68a"))
+            root.after(0, lambda: upd_btn.config(text=f"Downloading… {fraction * 100:.0f}%"))
         def run():
             try:
                 if kind == "mac":
                     command = prepare_mac_update(target, asset, os.getpid(), progress)
                 else:
                     command = prepare_windows_update(target, asset, progress)
-                root.after(0, lambda: upd_lbl.config(text="Installing… the helper will reopen", fg="#fde68a"))
+                root.after(0, lambda: upd_btn.config(text="Installing…"))
                 launch_detached(command)
                 root.after(800, _exit_for_update)
             except Exception as ex:
@@ -1554,96 +2461,164 @@ if __name__ == "__main__":
         elif _update_state["status"] in ("up_to_date", "unknown"):
             check_updates_async()
     upd_lbl.bind("<Button-1>", on_update_click)
+    navbar = tk.Frame(hdr, bg=C["surface"])
+    navbar.pack(fill="x", padx=px(12), pady=(0, px(6)))
+    tk.Frame(root, bg=C["border"], height=1).pack(fill="x")
 
-    # Notebook styles
-    sty = ttk.Style(); sty.theme_use("clam")
-    sty.configure("TNotebook", background=C["bg"], borderwidth=0, tabmargins=0)
-    sty.configure("TNotebook.Tab", padding=[16, 6], font=("Helvetica", 10),
-                  background=C["border"], foreground=C["muted"])
-    sty.map("TNotebook.Tab",
-            background=[("selected", C["card"])],
-            foreground=[("selected", C["blue"])])
-    sty.configure("TFrame", background=C["card"])
-    sty.configure("Horizontal.TProgressbar",
-                  troughcolor=C["border"], background=C["blue"],
-                  borderwidth=0, thickness=8)
+    content = tk.Frame(root, bg=C["canvas"])
+    content.pack(fill="both", expand=True, padx=px(16), pady=(px(12), 0))
 
-    nb = ttk.Notebook(root)
-    nb.pack(fill="both", expand=True, padx=10, pady=(6, 10))
+    tabs, navs, _cur = [], [], [0]
 
-    def _btn(parent, text, cmd, **kw):
-        """Flat blue button matching SEDG style."""
-        b = tk.Button(parent, text=text, command=cmd,
-                      bg=C["blue"], fg="white", activebackground=C["blue2"],
-                      activeforeground="white", relief="flat", bd=0,
-                      padx=14, pady=7, font=("Helvetica", 10, "bold"),
-                      cursor="hand2", **kw)
-        return b
+    def select_tab(i):
+        """Show step i (0..2): the step links stand in for notebook tabs."""
+        _hide_tip()
+        for j, t in enumerate(tabs):
+            if j != i:
+                t.pack_forget()
+        tabs[i].pack(fill="both", expand=True)
+        for j, n in enumerate(navs):
+            n.set_current(j == i)
+        _cur[0] = i
+        if i == 2:
+            try:
+                refresh_t3()   # re-read the installed models each time Manage Models is opened
+            except NameError:   # not defined yet while the window is being built
+                pass
+        # keyboard focus left inside a hidden step would let Space/Return fire a control nobody can see
+        try:
+            f = root.focus_get()
+        except (tk.TclError, KeyError):
+            f = None
+        if f is not None and any(j != i and (str(f) + ".").startswith(str(t) + ".") for j, t in enumerate(tabs)):
+            navs[i].focus_set()
 
-    def _ghost_btn(parent, text, cmd):
-        """Muted secondary button."""
-        return tk.Button(parent, text=text, command=cmd,
-                         bg=C["border"], fg=C["text"], activebackground="#cbd5e1",
-                         relief="flat", bd=0, padx=10, pady=5,
-                         font=("Helvetica", 9), cursor="hand2")
+    def _nav_move(i, d):
+        k = (i + d) % len(navs)
+        navs[k].focus_set()
+        select_tab(k)
+        return "break"
 
-    def _card(parent):
-        """White card frame with a subtle border feel."""
-        return tk.Frame(parent, bg=C["card"], padx=20, pady=18)
+    for _i, _label in enumerate(("Ollama Setup", "Install Model", "Manage Models")):
+        _n = NavStep(navbar, _i + 1, _label, command=lambda i=_i: select_tab(i))
+        _n.pack(side="left", padx=(0, px(2)))
+        _n.bind("<Left>", lambda e, i=_i: _nav_move(i, -1))
+        _n.bind("<Right>", lambda e, i=_i: _nav_move(i, 1))
+        navs.append(_n)
+
+    def _panel(num, title, desc=None):
+        """A numbered white panel on the grey canvas: head (step number, title, description) and a body."""
+        box = RoundBox(content, radius=px(16), fill=C["surface"], border=C["border"], outer=C["canvas"])
+        head = tk.Frame(box.body, bg=C["surface"])
+        head.pack(fill="x", padx=(px(20), px(20) - RP), pady=(px(12), px(10)))
+        Pic(head).tile(None, 30, C["accent_soft"], C["accent"], C["surface"], radius=9,
+                       tile_border=C["accent_border"], text=str(num), font=F["chip_lg"]).pack(
+            side="left", anchor="n" if desc else "center")
+        txt = tk.Frame(head, bg=C["surface"])
+        txt.pack(side="left", fill="x", expand=True, padx=(px(12), 0))
+        row = tk.Frame(txt, bg=C["surface"])
+        row.pack(fill="x")
+        ls = F["h"].metrics("linespace")
+        tk.Label(row, text=title, font=F["h"], bg=C["surface"], fg=C["text"], bd=0, padx=0,
+                 pady=max(0, (px(30) - ls) // 2)).pack(side="left")
+        if desc:
+            d = tk.Label(txt, text=desc, font=F["sm"], bg=C["surface"], fg=C["text3"], bd=0, padx=0, pady=0,
+                         justify="left", anchor="w")
+            d.pack(fill="x", pady=(0, px(2)))
+            txt.bind("<Configure>", lambda e, d=d: d.configure(wraplength=max(px(100), e.width)))
+        tk.Frame(box.body, bg=C["border"], height=1).pack(fill="x")
+        body = tk.Frame(box.body, bg=C["surface"])
+        body.pack(fill="both", expand=True, padx=px(20) - RP, pady=(px(14) - RP, px(16) - RP))
+        body.columnconfigure(0, weight=1)
+        tabs.append(box)
+        return box, head, row, body
 
     # Tab 1 (Ollama Setup): validate Ollama installation and auto-start if needed
-    tab1 = ttk.Frame(nb); nb.add(tab1, text="1. Ollama Setup")
-    p1 = _card(tab1); p1.pack(fill="both", expand=True)
+    tab1, _, th, p1 = _panel(1, "Validate Ollama Setup")
 
-    # Title + tooltip
-    th = tk.Frame(p1, bg=C["card"]); th.pack(anchor="w")
-    tk.Label(th, text="Validate Ollama Setup", font=("Helvetica", 13, "bold"),
-             bg=C["card"], fg=C["text"]).pack(side="left")
-    tip = tk.Label(th, text="  ⓘ", font=("Helvetica", 11), fg=C["muted"],
-                   bg=C["card"], cursor="hand2")
-    tip.pack(side="left")
+    # Title + tooltip (hover or keyboard focus shows it; it is drawn inside the window, so it is never clipped)
+    def _tip_img(color, ring):
+        s = px(26)
+        layers = []
+        if ring:
+            layers.append((C["accent"], _ring(s / 2.0, s / 2.0, px(12), px(2))))
+        layers.append((color, _ring(s / 2.0, s / 2.0, px(8.25), max(1.0, 1.5 * S))))
+        return _raster(("tipicon", s, color, ring), s, s, C["surface"], layers)
+
+    if VEC:   # macOS: canvas items stay sharp on Retina (see Pic)
+        _ts = px(26)
+        tip = tk.Canvas(th, width=_ts, height=_ts, bg=C["surface"], bd=0, highlightthickness=0, cursor="hand2",
+                        takefocus=1)
+        tip.create_oval(_ts / 2.0 - px(11), _ts / 2.0 - px(11), _ts / 2.0 + px(11), _ts / 2.0 + px(11),
+                        outline=C["surface"], width=px(2), tags="focus")
+        _tr = px(8.25)
+        tip.create_oval(_ts / 2.0 - _tr, _ts / 2.0 - _tr, _ts / 2.0 + _tr, _ts / 2.0 + _tr,
+                        outline=C["text4"], width=max(1.0, 1.5 * S), tags="ring")
+        tip.create_text(_ts / 2.0, _ts / 2.0, text="?", font=F["tip"], fill=C["text4"], tags="q")
+    else:
+        tip = tk.Label(th, image=_tip_img(C["text4"], False), text="?", compound="center", font=F["tip"],
+                       fg=C["text4"], bg=C["surface"], bd=0, padx=0, pady=0, cursor="hand2", takefocus=1)
+
+    def _tip_paint(color, ring):
+        if VEC:
+            tip.itemconfigure("focus", outline=C["accent"] if ring else C["surface"])
+            tip.itemconfigure("ring", outline=color)
+            tip.itemconfigure("q", fill=color)
+        else:
+            tip.configure(image=_tip_img(color, ring), fg=color)
+
+    tip.pack(side="left", padx=(px(4), 0))
 
     _tw = [None]
-    def _show_tip(e):
+    def _tip_focused():
+        try:
+            return tip == tip.focus_get()
+        except (tk.TclError, KeyError):
+            return False
+    def _show_tip(e=None):
         if _tw[0]: return
-        w = tk.Toplevel(root); w.overrideredirect(True)
-        w.configure(bg=C["text"])
-        tk.Label(w, text=("Ollama runs open-source LLMs locally on your computer.\n"
-                           "OLSEDG Helper sends prompts to it to generate synthetic\n"
-                           "responses — no data ever leaves your machine."),
-                 bg=C["text"], fg="white", font=("Helvetica", 10),
-                 padx=12, pady=10, justify="left").pack()
-        w.geometry(f"+{e.x_root+8}+{e.y_root+8}"); _tw[0] = w
-    def _hide_tip(e):
+        w = RoundBox(root, radius=px(10), fill=C["tip"], outer=C["surface"], bw=0)
+        tk.Label(w.body, text=("Ollama runs open-source LLMs locally on your computer.\n"
+                               "OLSEDG Helper sends prompts to it to generate synthetic\n"
+                               "responses — no data ever leaves your machine."),
+                 bg=C["tip"], fg=C["tip_text"], font=F["sm"], padx=px(12), pady=px(10),
+                 justify="left").pack()
+        w.update_idletasks()
+        rx, ry = root.winfo_rootx(), root.winfo_rooty()
+        lo = tab1.winfo_rootx() - rx + px(12)
+        hi = tab1.winfo_rootx() - rx + tab1.winfo_width() - px(12)
+        x = min(max(tip.winfo_rootx() - rx - px(16), lo), max(lo, hi - w.winfo_reqwidth()))
+        y = tip.winfo_rooty() - ry + tip.winfo_height() + px(4)
+        w.place(x=x, y=y)
+        w.lift()
+        _tw[0] = w
+        _tip_paint(C["accent"], _tip_focused())
+    def _hide_tip(e=None):
         if _tw[0]: _tw[0].destroy(); _tw[0] = None
-    tip.bind("<Enter>", _show_tip); tip.bind("<Leave>", _hide_tip)
+        focused = _tip_focused()
+        _tip_paint(C["accent"] if focused else C["text4"], focused)
+    tip.bind("<Enter>", _show_tip); tip.bind("<Leave>", lambda e: None if _tip_focused() else _hide_tip())
+    tip.bind("<FocusIn>", _show_tip); tip.bind("<FocusOut>", _hide_tip); tip.bind("<Escape>", _hide_tip)
+    def _toggle_tip(e=None):
+        _hide_tip() if _tw[0] else _show_tip()
+        return "break"
+    for _seq in ("<Return>", "<KP_Enter>", "<space>"):
+        tip.bind(_seq, _toggle_tip)
 
-    tk.Frame(p1, bg=C["border"], height=1).pack(fill="x", pady=(10, 14))
+    # Status card (title + detail + download link) and the Check Again button
+    t1_stat = StatusCard(p1)
+    t1_stat.grid(row=0, column=0, sticky="ew", padx=RP, pady=(RP, 0))
+    t1_stat.grid_remove()
 
-    t1_stat = tk.Label(p1, text="", font=("Helvetica", 12), bg=C["card"])
-    t1_stat.pack(anchor="w")
-    t1_det  = tk.Label(p1, text="", font=("Helvetica", 10), fg=C["muted"],
-                        bg=C["card"], wraplength=440)
-    t1_det.pack(anchor="w", pady=(4, 0))
-    t1_lnk  = tk.Label(p1, text="", font=("Helvetica", 10, "underline"),
-                        fg=C["blue"], bg=C["card"], cursor="hand2")
-    t1_lnk.pack(anchor="w", pady=(4, 0))
-    t1_lnk.bind("<Button-1>", lambda e: webbrowser.open("https://ollama.ai"))
-
-    tk.Frame(p1, bg=C["card"], height=6).pack()
-    t1_btn = tk.Button(p1, text="Check Again",
-                       command=lambda: Thread(target=do_check, daemon=True).start(),
-                       bg=C["red_bg"], fg=C["red"], activebackground="#fecaca",
-                       relief="flat", bd=0, padx=14, pady=7,
-                       font=("Helvetica", 10, "bold"), cursor="hand2")
-    t1_btn.pack(anchor="w")
+    t1_btn = Button(p1, "Check Again", lambda: Thread(target=do_check, daemon=True).start(),
+                    kind="secondary", icon="refresh")
+    t1_btn.grid(row=1, column=0, sticky="w", pady=(px(14) - RP, 0))
 
     def do_check():
-        root.after(0, lambda: (t1_stat.config(text="Checking…", fg=C["muted"]),
-                               t1_det.config(text=""), t1_lnk.config(text="")))
+        root.after(0, lambda: t1_stat.set("progress", "Checking…"))
         ok = _ollama_ok()
         if not ok and _ollama_installed():
-            root.after(0, lambda: t1_stat.config(text="Ollama found — starting…", fg=C["muted"]))
+            root.after(0, lambda: t1_stat.set("progress", "Ollama found — starting…"))
             _start_ollama()
             for _ in range(12):
                 time.sleep(1)
@@ -1651,90 +2626,115 @@ if __name__ == "__main__":
         def u():
             if ok:
                 refresh_t3()   # Ollama may have just started: list its models now
-                t1_stat.config(text="✓  Ollama is running.", fg=C["green"])
-                t1_det.config(text="Proceed to Install Model to choose your LLM.")
-                t1_lnk.config(text="")
+                t1_stat.set("success", "Ollama is running.",
+                            "Proceed to Install Model to choose your LLM.")
             elif _ollama_installed():
-                t1_stat.config(text="✗  Could not start Ollama.", fg=C["red"])
-                t1_det.config(text="Try opening Ollama manually, then click Check Again.")
-                t1_lnk.config(text="")
+                t1_stat.set("error", "Could not start Ollama.",
+                            "Try opening Ollama manually, then click Check Again.")
             else:
-                t1_stat.config(text="✗  Ollama not installed.", fg=C["red"])
-                t1_det.config(text="Download and install Ollama, then click Check Again.")
-                t1_lnk.config(text="↗  ollama.ai — download Ollama")
+                t1_stat.set("error", "Ollama not installed.",
+                            "Download and install Ollama, then click Check Again.",
+                            link="↗  ollama.ai — download Ollama", url="https://ollama.ai")
         root.after(0, u)
 
     # Tab 2 (Install Model): model picker, download progress bar, and ollama pull integration
-    tab2 = ttk.Frame(nb); nb.add(tab2, text="2. Install Model")
-    p2 = _card(tab2); p2.pack(fill="both", expand=True)
+    tab2, _, _, p2 = _panel(2, "Install a Model", "Choose a model for generating synthetic survey responses.")
 
-    tk.Label(p2, text="Install a Model", font=("Helvetica", 13, "bold"),
-             bg=C["card"], fg=C["text"]).pack(anchor="w")
-    tk.Label(p2, text="Choose a model for generating synthetic survey responses.",
-             font=("Helvetica", 10), fg=C["muted"], bg=C["card"]).pack(anchor="w", pady=(2, 0))
-    tk.Frame(p2, bg=C["border"], height=1).pack(fill="x", pady=(10, 12))
+    def _field_label(parent, text, row):
+        tk.Label(parent, text=text, font=F["label"], fg=C["text2"], bg=C["surface"], bd=0, padx=0,
+                 pady=0).grid(row=row, column=0, sticky="w", padx=RP, pady=(RP, px(6) - RP))
 
+    _field_label(p2, "Model", 0)
     t2_var = tk.StringVar(value="Select a model")
-    t2_cb  = ttk.Combobox(p2, textvariable=t2_var, values=MODEL_LIST,
-                           state="readonly", width=32, font=("Helvetica", 11))
-    t2_cb.pack(anchor="w")
+    t2_fld = Field(p2)
+    t2_fld.grid(row=1, column=0, sticky="ew")
+    t2_cb  = ttk.Combobox(t2_fld.inner, textvariable=t2_var, values=MODEL_LIST,
+                           state="readonly", font=F["body"], style="Placeholder.TCombobox", takefocus=1)
+    t2_cb.pack(fill="x", padx=RP + 1, pady=RP + 1)
+    t2_fld.attach(t2_cb, "hand2")
+    try:   # the drop-down list's scrollbar matches the model list's thin one (ttk's own popdown widget)
+        _pd = t2_cb.tk.call("ttk::combobox::PopdownWindow", str(t2_cb))
+        t2_cb.tk.call(f"{_pd}.f.sb", "configure", "-style", "Thin.Vertical.TScrollbar")
+        t2_cb.tk.call(f"{_pd}.f.l", "configure", "-activestyle", "none", "-borderwidth", px(12),
+                      "-relief", "flat", "-selectborderwidth", 0, "-highlightthickness", 0,
+                      "-background", C["surface"], "-foreground", C["text"],
+                      "-selectbackground", C["accent_soft2"], "-selectforeground", C["accent_press"])
+        # hover row: the item under the pointer is highlighted, as the arrow keys already do
+        t2_cb.tk.call("bind", f"{_pd}.f.l", "<Motion>",
+                      "%W selection clear 0 end; %W selection set [%W nearest %y]; %W activate [%W nearest %y]")
+    except tk.TclError:
+        pass
+    t2_var.trace_add("write", lambda *a: t2_cb.configure(
+        style="Placeholder.TCombobox" if t2_var.get() in ("Select a model", "") else "Field.TCombobox"))
 
     # "Other" entry (shown only when Other is selected)
-    t2_of = tk.Frame(p2, bg=C["card"])
+    t2_of = tk.Frame(p2, bg=C["surface"])
+    t2_of.columnconfigure(0, weight=1)
+    t2_of.grid(row=2, column=0, sticky="ew", pady=(px(12) - RP, 0))
+    t2_of.grid_remove()
     t2_ov = tk.StringVar()
-    tk.Entry(t2_of, textvariable=t2_ov, font=("Helvetica", 11), width=34,
-             bg=C["row"], fg=C["text"], insertbackground=C["text"],
-             relief="flat", bd=1).pack(anchor="w", pady=(6, 0))
+    _field_label(t2_of, "Model name", 0)
+    t2_ofld = Field(t2_of)
+    t2_ofld.grid(row=1, column=0, sticky="ew")
+    _els = F["body"].metrics("linespace")
+    t2_oe = tk.Entry(t2_ofld.inner, textvariable=t2_ov, font=F["body"], bg=C["surface"], fg=C["text"],
+                     insertbackground=C["text"], selectbackground=C["accent_soft2"], selectforeground=C["text"],
+                     relief="flat", bd=0, highlightthickness=0, disabledbackground=C["surface2"])
+    _ep = px(40) + 2 * RP - _els
+    t2_oe.pack(fill="x", padx=(RP + 1 + px(11), RP + 1 + px(6)), pady=(_ep // 2, _ep - _ep // 2))
+    t2_ofld.attach(t2_oe, "xterm")
     tk.Label(t2_of, text="Enter model name (e.g. llama3.2:1b from ollama.com/library)",
-             font=("Helvetica", 9), fg=C["muted"], bg=C["card"]).pack(anchor="w", pady=(3, 0))
+             font=F["sm"], fg=C["text3"], bg=C["surface"], bd=0, padx=0, pady=0,
+             justify="left").grid(row=2, column=0, sticky="w", padx=RP, pady=(px(6) - RP, 0))
 
     # Info badge (size + installed status)
-    t2_badge = tk.Frame(p2, bg=C["card"]); t2_badge.pack(anchor="w", pady=(10, 0))
-    t2_badge_lbl = tk.Label(t2_badge, text="", font=("Helvetica", 10), bg=C["card"])
-    t2_badge_lbl.pack(anchor="w")
+    t2_badge = Badge(p2)
+    t2_badge.grid(row=3, column=0, sticky="w", padx=RP, pady=(px(10) - RP, 0))
+    t2_badge.grid_remove()
 
     # Progress frame
-    t2_pf = tk.Frame(p2, bg=C["card"])
-    t2_pg = ttk.Progressbar(t2_pf, style="Horizontal.TProgressbar",
-                             mode="determinate", length=440)
-    t2_pg.pack(anchor="w")
-    t2_pl = tk.Label(t2_pf, text="", font=("Helvetica", 9), fg=C["muted"], bg=C["card"])
-    t2_pl.pack(anchor="w", pady=(3, 0))
+    t2_pf = tk.Frame(p2, bg=C["surface"])
+    t2_pf.columnconfigure(0, weight=1)
+    t2_pf.grid(row=4, column=0, sticky="ew", padx=RP, pady=(px(14) - RP, 0))
+    t2_pf.grid_remove()
+    t2_pg = Progress(t2_pf)
+    t2_pg.grid(row=0, column=0, sticky="ew")
+    t2_pl = AutoLabel(t2_pf, text="", font=F["sm"], fg=C["text2"], bg=C["surface"], bd=0, padx=0, pady=0,
+                      anchor="w")
+    t2_pl.grid(row=1, column=0, sticky="ew", pady=(px(8), 0))
+    t2_pl.grid_remove()
 
-    t2_stat = tk.Label(p2, text="", font=("Helvetica", 10), bg=C["card"], wraplength=440)
-    t2_stat.pack(anchor="w", pady=(6, 0))
-    t2_sug = tk.Frame(p2, bg=C["card"])   # names that work, offered after a failed Hugging Face download
-    t2_sug.pack(anchor="w")
+    t2_stat = StatusCard(p2)
+    t2_stat.grid(row=5, column=0, sticky="ew", padx=RP, pady=(px(12) - RP, 0))
+    t2_stat.grid_remove()
+
+    t2_btn = Button(p2, "Install Model", lambda: None, kind="primary", icon="download",
+                    widths=("Install Model", "Installing…", "Reinstall"))
+    t2_btn.grid(row=7, column=0, sticky="w", pady=(px(14) - RP, 0))
+
+    t2_sug = tk.Frame(p2, bg=C["surface"])   # names that work, offered after a failed Hugging Face download
+    t2_sug.grid(row=6, column=0, sticky="w", padx=RP, pady=(px(8) - RP, 0))
+    t2_sug.grid_remove()
 
     def _use_suggested(name):
         t2_var.set("Other Model")
-        t2_of.pack(anchor="w", pady=(6, 0), before=t2_badge)
+        t2_of.grid()
         t2_ov.set(name)
-        for w in t2_sug.winfo_children(): w.destroy()
-        t2_stat.config(text=f"{name} filled in. Click Install Model.", fg=C["muted"])
+        _show_suggestions(None)
+        t2_stat.set("success", f"{name} filled in.", "Click Install Model to download it.")
 
     def _show_suggestions(suggestions):
         for w in t2_sug.winfo_children(): w.destroy()
         suggestions = suggestions or []
+        if not suggestions:
+            t2_sug.grid_remove(); return
         for name, size in suggestions[:6]:
-            tk.Button(t2_sug, text=f"{name}" + (f"   ({size})" if size else ""),
-                      command=lambda n=name: _use_suggested(n),
-                      font=("Helvetica", 9), relief="flat", bd=0, bg=C["row"], fg=C["blue"],
-                      activebackground=C["border"], padx=8, pady=3, cursor="hand2").pack(anchor="w", pady=2)
+            Button(t2_sug, f"{name}" + (f"   ({size})" if size else ""), lambda n=name: _use_suggested(n),
+                   kind="secondary", size="sm").pack(anchor="w", pady=(0, px(6)))
         if len(suggestions) > 6:
             tk.Label(t2_sug, text=f"…and {len(suggestions) - 6} more versions on the model's Hugging Face page.",
-                     font=("Helvetica", 9), fg=C["muted"], bg=C["card"]).pack(anchor="w")
-    t2_lnk  = tk.Label(p2, text="", font=("Helvetica", 10, "underline"),
-                        fg=C["blue"], bg=C["card"], cursor="hand2")
-    t2_lnk.pack(anchor="w")
-    t2_lnk.bind("<Button-1>", lambda e: webbrowser.open("https://synthstudy.vercel.app"))
-
-    tk.Frame(p2, bg=C["card"], height=4).pack()
-    t2_btn = tk.Button(p2, text="Install Model", command=lambda: None,
-                       bg=C["red_bg"], fg=C["red"], activebackground="#fecaca",
-                       relief="flat", bd=0, padx=14, pady=7,
-                       font=("Helvetica", 10, "bold"), cursor="hand2")
-    t2_btn.pack(anchor="w")
+                     font=F["sm"], fg=C["text3"], bg=C["surface"], bd=0).pack(anchor="w")
+        t2_sug.grid()
 
     def _check_installed_async(model_name, callback):
         def run():
@@ -1744,37 +2744,32 @@ if __name__ == "__main__":
 
     def on_t2_select(e=None):
         val = t2_var.get()
-        t2_pf.pack_forget()
-        t2_stat.config(text=""); t2_lnk.config(text="")
-        t2_badge_lbl.config(text="", bg=C["card"]); t2_badge.config(bg=C["card"])
+        t2_pf.grid_remove()
+        t2_stat.clear()
+        t2_badge.grid_remove()
         if val == "Other Model":
-            t2_of.pack(anchor="w", pady=(6, 0), before=t2_badge)
+            t2_of.grid()
             return
-        t2_of.pack_forget()
+        t2_of.grid_remove()
         if val in ("Select a model", ""):
             return
         sz = MODEL_SIZES.get(val, "")
-        t2_badge_lbl.config(text=f"Download size: {sz}" if sz else "Size: checking…",
-                             fg=C["muted"], bg=C["card"]); t2_badge.config(bg=C["card"])
+        t2_badge.set("neutral", f"Download size: {sz}" if sz else "Size: checking…"); t2_badge.grid()
         def on_installed(already):
             def u():
                 if already:
-                    t2_badge.config(bg=C["green_bg"])
-                    t2_badge_lbl.config(
-                        text=f"✓  Already installed" + (f"  ·  {sz}" if sz else ""),
-                        fg=C["green"], bg=C["green_bg"])
-                    t2_stat.config(
-                        text=f"{val} is ready. You can now generate synthetic responses on SEDG.",
-                        fg=C["green"])
-                    t2_lnk.config(text="↗  Open SEDG at synthstudy.vercel.app")
+                    t2_badge.set("success", "Already installed" + (f"  ·  {sz}" if sz else ""), icon="check")
+                    t2_badge.grid()
+                    t2_stat.set("success",
+                                f"{val} is ready. You can now generate synthetic responses on SEDG.",
+                                link="↗  Open SEDG at synthstudy.vercel.app", url="https://synthstudy.vercel.app")
                     t2_btn.config(text="Reinstall")
                 else:
-                    t2_badge.config(bg=C["card"])
-                    t2_badge_lbl.config(
-                        text=f"Download size: {sz}" if sz else "",
-                        fg=C["muted"], bg=C["card"])
-                    t2_stat.config(text="")
-                    t2_lnk.config(text="")
+                    if sz:
+                        t2_badge.set("neutral", f"Download size: {sz}"); t2_badge.grid()
+                    else:
+                        t2_badge.grid_remove()
+                    t2_stat.clear()
                     t2_btn.config(text="Install Model")
             root.after(0, u)
         _check_installed_async(val, on_installed)
@@ -1786,13 +2781,13 @@ if __name__ == "__main__":
         model = (t2_ov.get().strip() if val == "Other Model"
                  else (None if val in ("Select a model", "") else val))
         if not model:
-            t2_stat.config(text="Please select or enter a model name.", fg=C["red"]); return
+            t2_stat.set("error", "Please select or enter a model name."); return
 
-        t2_btn.config(state="disabled", text="Installing…")
-        for w in t2_sug.winfo_children(): w.destroy()
-        t2_stat.config(text="", fg=C["muted"])
-        t2_pf.pack(anchor="w", pady=(10, 0), before=t2_stat)
-        t2_pg["value"] = 0; t2_pl.config(text=""); t2_lnk.config(text="")
+        t2_btn.config(state="busy", text="Installing…")
+        t2_stat.clear()
+        _show_suggestions(None)
+        t2_pf.grid()
+        t2_pg["value"] = 0; t2_pl.config(text="")
 
         def on_p(status, total, completed):
             def u():
@@ -1807,19 +2802,22 @@ if __name__ == "__main__":
         def on_done():
             def u():
                 t2_pg["value"] = 100; t2_pl.config(text="")
-                t2_stat.config(text=f"✓  {model} is ready to use.", fg=C["green"])
-                t2_lnk.config(text="↗  Open SEDG at synthstudy.vercel.app")
+                t2_stat.set("success", f"{model} is ready to use.",
+                            link="↗  Open SEDG at synthstudy.vercel.app", url="https://synthstudy.vercel.app")
                 t2_btn.config(state="normal", text="Install Model")
-                t2_badge.config(bg=C["green_bg"])
-                t2_badge_lbl.config(text="✓  Installed", fg=C["green"], bg=C["green_bg"])
+                t2_badge.set("success", "Installed", icon="check"); t2_badge.grid()
                 refresh_t3()   # show the new model in Manage Models
             root.after(0, u)
 
         def on_err(msg, suggestions=None):
             def u():
-                t2_stat.config(text=f"Error: {msg}", fg=C["red"])
+                # long request errors (a 280-character ConnectionError) would push the button out of the window
+                detail = msg if len(msg) <= 160 else msg[:157].rstrip() + "…"
+                if detail != msg:
+                    print(f"Error: {msg}", file=sys.stderr)
+                t2_stat.set("error", "Error:", detail)
                 _show_suggestions(suggestions)
-                t2_pf.pack_forget()
+                t2_pf.grid_remove()
                 t2_btn.config(state="normal", text="Install Model")
             root.after(0, u)
 
@@ -1860,112 +2858,251 @@ if __name__ == "__main__":
     t2_btn.config(command=do_install)
 
     # Tab 3 (Manage Models): scrollable list of installed models with per-model uninstall
-    tab3 = ttk.Frame(nb); nb.add(tab3, text="3. Manage Models")
-    p3 = _card(tab3); p3.pack(fill="both", expand=True)
+    tab3, _, t3h, p3 = _panel(3, "Installed Models")
+    p3.rowconfigure(1, weight=1)
 
-    t3h = tk.Frame(p3, bg=C["card"]); t3h.pack(fill="x")
-    tk.Label(t3h, text="Installed Models", font=("Helvetica", 13, "bold"),
-             bg=C["card"], fg=C["text"]).pack(side="left")
-    t3_ref = _ghost_btn(t3h, "↻  Refresh", lambda: refresh_t3())
-    t3_ref.pack(side="right")
+    t3_ref = Button(t3h.master.master, "Refresh", lambda: refresh_t3(), kind="secondary", size="sm",
+                    icon="refresh")
+    t3_ref.pack(side="right", anchor="center", before=t3h.master)
 
-    tk.Frame(p3, bg=C["border"], height=1).pack(fill="x", pady=(10, 10))
-
-    # Scrollable model list
-    t3_canvas_frame = tk.Frame(p3, bg=C["card"])
-    t3_canvas_frame.pack(fill="both", expand=True)
-    t3_canvas = tk.Canvas(t3_canvas_frame, bg=C["card"], highlightthickness=0)
-    t3_vsb = ttk.Scrollbar(t3_canvas_frame, orient="vertical", command=t3_canvas.yview)
+    # Scrollable model list (the scrollbar only appears when the list overflows)
+    t3_canvas_frame = tk.Frame(p3, bg=C["surface"])
+    t3_canvas_frame.grid(row=1, column=0, sticky="nsew", padx=RP, pady=(RP, 0))
+    t3_canvas = tk.Canvas(t3_canvas_frame, bg=C["surface"], highlightthickness=0, bd=0,
+                          yscrollincrement=px(20))
+    t3_vsb = ttk.Scrollbar(t3_canvas_frame, orient="vertical", command=t3_canvas.yview,
+                           style="Thin.Vertical.TScrollbar")
     t3_canvas.configure(yscrollcommand=t3_vsb.set)
-    t3_vsb.pack(side="right", fill="y")
     t3_canvas.pack(side="left", fill="both", expand=True)
-    t3_list = tk.Frame(t3_canvas, bg=C["card"])
+    t3_list = tk.Frame(t3_canvas, bg=C["surface"])
     t3_list_id = t3_canvas.create_window((0, 0), window=t3_list, anchor="nw")
+    _t3_over = [False]
+
+    def _t3_sync():
+        h = t3_list.winfo_reqheight()
+        t3_canvas.configure(scrollregion=(0, 0, t3_canvas.winfo_width(), h))
+        over = h > t3_canvas.winfo_height() > 1
+        if over != _t3_over[0]:
+            _t3_over[0] = over
+            if over:
+                t3_vsb.pack(side="right", fill="y", padx=(px(8), 0), before=t3_canvas)
+            else:
+                t3_vsb.pack_forget()
+        if not over:
+            t3_canvas.yview_moveto(0)
 
     def _t3_on_resize(e):
         t3_canvas.itemconfig(t3_list_id, width=e.width)
+        _t3_sync()
     t3_canvas.bind("<Configure>", _t3_on_resize)
 
     def _t3_on_frame_resize(e):
-        t3_canvas.configure(scrollregion=t3_canvas.bbox("all"))
+        _t3_sync()
     t3_list.bind("<Configure>", _t3_on_frame_resize)
 
-    # Mouse wheel scroll
+    # Mouse wheel scroll: Windows (delta 120), macOS (small deltas) and X11 (Button-4/5), over the list only
+    _t3_acc = [0]
     def _t3_scroll(e):
-        t3_canvas.yview_scroll(int(-1 * (e.delta / 120)), "units")
-    t3_canvas.bind_all("<MouseWheel>", _t3_scroll)
+        if _cur[0] != 2 or not _t3_over[0]:
+            return
+        try:
+            w = root.winfo_containing(e.x_root, e.y_root)
+        except (tk.TclError, KeyError):
+            return
+        if w is None or not (str(w) + ".").startswith(str(t3_canvas_frame) + "."):
+            return
+        if e.state & 0x1 and e.num not in (4, 5):
+            return "break"   # Shift-wheel: a horizontal trackpad swipe (macOS) or Shift-scroll
+        if e.num == 4:
+            n = -1
+        elif e.num == 5:
+            n = 1
+        elif sys.platform == "darwin":
+            n = max(-3, min(3, -e.delta))   # one delta unit is one step; cap momentum bursts
+        else:
+            # Windows: 120 per notch, precision touchpads send small deltas; accumulate to whole units
+            _t3_acc[0] += e.delta
+            k = int(_t3_acc[0] / 120)
+            _t3_acc[0] -= k * 120
+            n = -k
+        if n:
+            t3_canvas.yview_scroll(n, "units")
+        return "break"
+    for _seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+        t3_canvas.bind_all(_seq, _t3_scroll, add="+")
 
-    t3_stat = tk.Label(p3, text="", font=("Helvetica", 10), bg=C["card"])
-    t3_stat.pack(anchor="w", pady=(6, 0))
+    t3_stat = StatusCard(p3)
+    t3_stat.grid(row=0, column=0, sticky="ew", padx=RP, pady=(RP, px(12) - RP))
+    t3_stat.grid_remove()
+
+    def _t3_fit(lbl, name, width, btn):
+        """Truncate a long model name with an ellipsis so it never pushes the Uninstall button out."""
+        f = F["body_b"]
+        try:
+            # a queued <Configure> can fire after refresh_t3() destroyed the row
+            if not (lbl.winfo_exists() and btn.winfo_exists()):
+                return
+            avail = width - px(12 + 32 + 12 + 10 + 12) + RP - btn.winfo_reqwidth()
+            if f.measure(name) <= avail:
+                lbl.configure(text=name); return
+            lo, hi = 0, len(name)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if f.measure(name[:mid] + "…") <= avail: lo = mid
+                else: hi = mid - 1
+            lbl.configure(text=name[:lo] + "…")
+        except tk.TclError:
+            return
+
+    def _t3_reveal(row):
+        """Keyboard focus on a row's Uninstall button scrolls the whole row into view."""
+        def go():
+            try:
+                if not (_t3_over[0] and row.winfo_exists()):
+                    return
+                H = t3_list.winfo_reqheight()
+                if H <= 0:
+                    return
+                top = row.winfo_rooty() - t3_list.winfo_rooty()
+                bot = top + row.winfo_height()
+                a, b = t3_canvas.yview()
+                if top < a * H:
+                    t3_canvas.yview_moveto(top / H)
+                elif bot > b * H:
+                    t3_canvas.yview_moveto((bot - t3_canvas.winfo_height()) / H)
+            except tk.TclError:
+                pass
+        root.after_idle(go)
+
+    def _t3_message(text):
+        """Empty list state: a centred icon tile and the message."""
+        box = tk.Frame(t3_list, bg=C["surface"])
+        box.pack(fill="x", pady=(px(28), px(12)))
+        Pic(box).tile("box", 44, C["surface3"], C["text3"], C["surface"], radius=12, icon=22,
+                      tile_border=C["border"]).pack()
+        tk.Label(box, text=text, font=F["body_b"], fg=C["text2"], bg=C["surface"], bd=0,
+                 pady=0).pack(pady=(px(12), 0))
 
     def refresh_t3():
         for w in t3_list.winfo_children(): w.destroy()
-        t3_stat.config(text="")
-        tk.Label(t3_list, text="Loading…", fg=C["muted"], bg=C["card"],
-                 font=("Helvetica", 10)).pack(anchor="w")
+        t3_stat.clear()
+        tk.Label(t3_list, text="Loading…", fg=C["text3"], bg=C["surface"],
+                 font=F["sm"], bd=0, padx=0).pack(anchor="w", pady=(px(2), 0))
 
         def do():
             models = sorted(_installed_models(), key=lambda m: m.get("name", "").lower())
             def upd():
                 for w in t3_list.winfo_children(): w.destroy()
                 if not models:
-                    tk.Label(t3_list, text="No models installed.", fg=C["muted"],
-                             bg=C["card"], font=("Helvetica", 10)).pack(anchor="w")
+                    _t3_message("No models installed.")
                     return
                 for m in models:
                     name = m.get("name", "")
                     sz   = m.get("size", 0)
-                    row  = tk.Frame(t3_list, bg=C["row"], padx=10, pady=7)
-                    row.pack(fill="x", pady=3)
-                    tk.Label(row, text=name, font=("Helvetica", 10, "bold"),
-                             bg=C["row"], fg=C["text"]).pack(side="left")
+                    row  = RoundBox(t3_list, radius=px(10), fill=C["surface"], border=C["border"])
+                    row.pack(fill="x", pady=(0, px(8)))
+                    rb = row.body
+                    rb.columnconfigure(1, weight=1)
+                    Pic(rb).tile("box", 32, C["accent_soft"], C["accent"], C["surface"], radius=8,
+                                 icon=17).grid(row=0, column=0, rowspan=2, padx=(px(12), px(12)), pady=px(12))
+                    nl = tk.Label(rb, text=name, font=F["body_b"], bg=C["surface"], fg=C["text"],
+                                  bd=0, padx=0, pady=0, anchor="w")
                     if sz:
-                        tk.Label(row, text=f"  {sz/1024**3:.1f} GB",
-                                 font=("Helvetica", 9), fg=C["muted"],
-                                 bg=C["row"]).pack(side="left")
+                        nl.grid(row=0, column=1, sticky="sew")
+                        tk.Label(rb, text=f"{sz/1024**3:.1f} GB",
+                                 font=F["sm"], fg=C["text3"], bd=0, padx=0, pady=0, anchor="w",
+                                 bg=C["surface"]).grid(row=1, column=1, sticky="new", pady=(px(1), 0))
+                    else:
+                        nl.grid(row=0, column=1, rowspan=2, sticky="ew")
 
                     def make_rm(n):
                         def rm():
                             if not messagebox.askyesno(
-                                    "Uninstall", f"Remove {n}?\nThis frees up disk space."):
+                                    "Uninstall", f"Remove {n}?\nThis frees up disk space.", parent=root):
                                 return
                             def do_rm():
                                 try:
                                     r = requests.delete(f"{OLLAMA_BASE}/api/delete",
                                                         json={"name": n}, timeout=10)
                                     def af():
-                                        t3_stat.config(
-                                            text=f"✓  {n} removed." if r.ok
-                                                 else f"Failed to remove {n}.",
-                                            fg=C["green"] if r.ok else C["red"])
+                                        # refresh first: refresh_t3() clears the message, which must stay visible
                                         refresh_t3()
+                                        if r.ok:
+                                            t3_stat.set("success", f"{n} removed.")
+                                        else:
+                                            t3_stat.set("error", f"Failed to remove {n}.")
                                     root.after(0, af)
                                 except Exception as ex:
-                                    message = str(ex)   # Python clears `ex` after this block
-                                    root.after(0, lambda: t3_stat.config(
-                                        text=message, fg=C["red"]))
+                                    root.after(0, lambda m=str(ex): t3_stat.set("error", m))
                             Thread(target=do_rm, daemon=True).start()
                         return rm
 
-                    tk.Button(row, text="Uninstall", font=("Helvetica", 9),
-                              relief="flat", bd=0, bg=C["red_bg"], fg=C["red"],
-                              activebackground="#fecaca", padx=8, pady=3,
-                              cursor="hand2", command=make_rm(name)).pack(side="right")
+                    rmb = Button(rb, "Uninstall", make_rm(name), kind="danger", size="sm")
+                    rmb.grid(row=0, column=2, rowspan=2, padx=(px(10), px(12) - RP))
+                    rb.bind("<Configure>", lambda e, l=nl, n=name, b=rmb: _t3_fit(l, n, e.width, b))
+                    rmb.bind("<FocusIn>", lambda e, r=row: _t3_reveal(r), add="+")
             root.after(0, upd)
         Thread(target=do, daemon=True).start()
 
     t3_ref.config(command=refresh_t3)
-    # Re-read the installed models each time Manage Models is opened
-    nb.bind("<<NotebookTabChanged>>",
-            lambda e: refresh_t3() if nb.select() == str(tab3) else None)
 
     # Footer: copyright label at the bottom of the window
-    ftr = tk.Frame(root, bg=C["bg"])
-    ftr.pack(fill="x", side="bottom")
-    tk.Frame(ftr, bg=C["border"], height=1).pack(fill="x")
-    tk.Label(ftr,
+    ftr = tk.Frame(root, bg=C["canvas"])
+    ftr.pack(fill="x", side="bottom", before=content)
+    ftr_lbl = tk.Label(ftr,
              text="© 2026 Siva Shanmugam Mariappan and Ashwin Malshe. Licensed under the MIT License.",
-             font=("Helvetica", 9), fg=C["muted"], bg=C["bg"]).pack(pady=6)
+             font=F["xs"], fg=C["text4"], bg=C["canvas"], bd=0, justify="center")
+    ftr_lbl.pack(pady=(px(8), px(10)))
+    def _ftr_wrap(e):
+        # one line when it fits, else two balanced lines (no lone last word)
+        avail, need = max(px(200), e.width - px(32)), F["xs"].measure(ftr_lbl.cget("text"))
+        ftr_lbl.configure(wraplength=avail if need <= avail else min(avail, need // 2 + px(70)))
+    ftr.bind("<Configure>", _ftr_wrap)
+
+    select_tab(0)
+
+    # Title bar / taskbar icon: the brand mark with transparent corners instead of Tk's feather (macOS uses the
+    # bundle's icon for the Dock, and iconphoto there would replace it)
+    def _brand_icon(size):
+        inside = _rrect(0, 0, size, size, 9 * size / 32.0)
+        layers = [(C["accent"], inside)] + [(c, _shape_fn(sh)) for c, sh in _brand_shapes(size)]
+        img = _raster(("brand_icon", size), size, size, C["accent"], layers)
+        for y in range(size):
+            for x in range(size):
+                if not inside(x + 0.5, y + 0.5):
+                    img.transparency_set(x, y, True)
+        return img
+    if sys.platform != "darwin":
+        try:
+            root.iconphoto(True, _brand_icon(px(32)), _brand_icon(px(16)))
+        except tk.TclError:
+            pass
+
+    # Window size from the screen: 150% / 200% Windows scaling on a 1080p / 1440p laptop leaves ~1000 px of work area.
+    # winfo_screenheight is the whole screen, so leave room for the taskbar / menu bar and the title bar.
+    try:
+        root.update_idletasks()
+        _sw, _sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        _avail = _sh - px(110)
+        if sys.platform == "win32":
+            try:   # the real work area (screen minus taskbar), less the title bar and frame
+                import ctypes
+                from ctypes import wintypes
+                _wa = wintypes.RECT()
+                if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(_wa), 0):
+                    _wah = _wa.bottom - _wa.top
+                    if 0 < _wah <= _sh:
+                        _avail = max(_avail, _wah - px(48))
+            except Exception:
+                pass
+        _need = max(root.winfo_reqheight(), px(HMIN))
+        _h = min(max(px(H0), _need), _avail)
+        _x = max(0, (_sw - px(W0)) // 2)
+        root.geometry(f"{px(W0)}x{_h}+{_x}+{max(0, (_sh - _h - px(80)) // 2)}")
+        root.minsize(px(WMIN), min(_need, _avail))
+    except tk.TclError:
+        root.geometry(f"{px(W0)}x{px(H0)}")
+        root.minsize(px(WMIN), px(HMIN))
 
     # Startup + window close handler: trigger initial Ollama check and wire WM_DELETE_WINDOW
     Thread(target=do_check, daemon=True).start()
