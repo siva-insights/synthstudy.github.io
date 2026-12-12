@@ -17,6 +17,8 @@ rm -rf build
 rm -rf dist
 rm -f *.spec
 
+python write_build_info.py
+
 pyinstaller \
   --windowed \
   --name "OLSEDG Helper" \
@@ -26,6 +28,7 @@ pyinstaller \
   --hidden-import=openpyxl \
   --hidden-import=docx \
   --hidden-import=requests \
+  --hidden-import=build_info \
   --collect-all datasets \
   --collect-all pandas \
   --collect-all openpyxl \
