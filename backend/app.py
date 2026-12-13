@@ -167,6 +167,10 @@ class GenerateRequest(BaseModel):
     seed: Optional[int] = None
     think: Optional[Union[bool, str]] = None   # reasoning (thinking) setting for models that support it
 
+class OpenInstallRequest(BaseModel):
+    model: str
+
+
 class SaveFileRequest(BaseModel):
     filename: str
     content_base64: str
@@ -235,7 +239,7 @@ THINK_LEVELS = ["low", "medium", "high"]
 def ollama_model_info(model_name):
     """What Ollama reports about an installed model: thinking support, exact version and the default
     settings it uses for anything SEDG does not set itself."""
-    info = {"installed": False, "name": model_name, "thinking": False, "think_levels": None, "digest": "",
+    info = {"installed": False, "name": model_name, "thinking": False, "think_levels": None, "inputs": [], "digest": "",
             "family": "", "quantization": "", "parameter_size": "", "default_parameters": "", "ollama_version": ""}
     try:
         tags = requests.get(f"{OLLAMA_URL}/api/tags", timeout=5).json().get("models", [])
@@ -252,7 +256,11 @@ def ollama_model_info(model_name):
             default_parameters="; ".join(" ".join(line.split())
                                          for line in (show.get("parameters") or "").splitlines() if line.strip()),
         )
-        info["thinking"] = "thinking" in (show.get("capabilities") or [])
+        abilities = show.get("capabilities") or []
+        if abilities:
+            info["inputs"] = ["text"] + (["image"] if "vision" in abilities else []) \
+                                      + (["audio"] if "audio" in abilities else [])
+        info["thinking"] = "thinking" in abilities
         # Most thinking models only switch thinking on or off; gpt-oss takes a level instead
         if info["thinking"] and details.get("family", "").lower().replace("-", "").replace("_", "") == "gptoss":
             info["think_levels"] = THINK_LEVELS
@@ -285,6 +293,21 @@ def resolve_think(requested, info):
 @app.get("/model-info/{model_name:path}", dependencies=[Depends(check_origin)])
 def model_info(model_name: str):
     return {"success": True, **ollama_model_info(model_name)}
+
+
+# The website's "Install in OLSEDG Helper" button: shows the window at Install Model with the name filled in.
+# It never starts a download; the user clicks Install Model. The window sets the handler when it opens.
+_OPEN_INSTALL = {"handler": None}
+
+
+@app.post("/open-install", dependencies=[Depends(check_origin)])
+def open_install(req: OpenInstallRequest):
+    model = req.model.strip()
+    if not re.fullmatch(r"[A-Za-z0-9][\w.:/-]{0,199}", model):
+        raise HTTPException(status_code=400, detail="Not a valid model name")
+    if _OPEN_INSTALL["handler"] is None:
+        return {"success": False, "reason": "no_window"}
+    return _OPEN_INSTALL["handler"](model)
 
 
 HF_MODEL_RE = re.compile(r"^(?:https?://)?(?:hf\.co|huggingface\.co)/([\w.-]+/[\w.-]+?)(?::([\w.-]+))?/?$", re.I)
@@ -954,36 +977,90 @@ rm -rf {q(str(work))}
     return [str(script)]
 
 
+# Swaps the new .exe in after the helper has closed. Paths come in as environment variables, so any
+# folder name works. The old .exe is kept until the new one reports that its window opened; if it doesn't
+# within about two minutes, the old one is put back and reopened. Steps are logged next to the script.
+WINDOWS_SWAP_SCRIPT = r"""@echo off
+set SEDG_N=0
+echo %DATE% %TIME% update started >> "%SEDG_LOG%"
+:wait
+ping -n 2 127.0.0.1 >nul
+2>nul ( >>"%SEDG_EXE%" call ) && goto swap
+set /a SEDG_N+=1
+if %SEDG_N% lss 60 goto wait
+echo %TIME% the old helper never closed, nothing was changed >> "%SEDG_LOG%"
+goto reopen
+:swap
+del "%SEDG_BAK%" >nul 2>&1
+move /Y "%SEDG_EXE%" "%SEDG_BAK%" >nul 2>&1 || goto reopen
+echo %TIME% old version backed up >> "%SEDG_LOG%"
+move /Y "%SEDG_NEW%" "%SEDG_EXE%" >nul 2>&1 || goto restore
+if not exist "%SEDG_EXE%" goto restore
+echo %TIME% new version in place, starting it >> "%SEDG_LOG%"
+start "" "%SEDG_EXE%"
+set SEDG_N=0
+:check
+ping -n 3 127.0.0.1 >nul
+if exist "%SEDG_UPDATE_MARKER%" goto ok
+if not exist "%SEDG_EXE%" goto restore
+set /a SEDG_N+=1
+if %SEDG_N% lss 60 goto check
+:restore
+echo %TIME% the new version did not start, putting the old one back >> "%SEDG_LOG%"
+taskkill /F /IM "%SEDG_NAME%" >nul 2>&1
+ping -n 3 127.0.0.1 >nul
+move /Y "%SEDG_BAK%" "%SEDG_EXE%" >nul 2>&1
+:reopen
+set SEDG_UPDATE_MARKER=
+set SEDG_UPDATE_FAILED=1
+del "%SEDG_NEW%" >nul 2>&1
+if exist "%SEDG_EXE%" start "" "%SEDG_EXE%"
+if not exist "%SEDG_EXE%" start "" "%SEDG_PAGE%"
+goto end
+:ok
+echo %TIME% new version is running, update finished >> "%SEDG_LOG%"
+del "%SEDG_UPDATE_MARKER%" >nul 2>&1
+ping -n 3 127.0.0.1 >nul
+del "%SEDG_BAK%" >nul 2>&1
+:end
+(goto) 2>nul & del "%~f0"
+"""
+
+
 def prepare_windows_update(exe, asset, progress=None):
-    """Download the new .exe beside the current one; returns a batch file that swaps it in once the
-    helper has closed (retrying while Windows still holds the old file) and reopens it."""
+    """Download the new .exe beside the current one; returns (command, environment) for the swap script."""
     import tempfile
     new_exe = exe.with_name(exe.stem + ".new.exe")
     download_verified(asset, new_exe, progress)
-    bat = Path(tempfile.gettempdir()) / f"sedg_update_{os.getpid()}.bat"
-    bat.write_text(f"""@echo off
-set tries=0
-:retry
-ping -n 2 127.0.0.1 >nul
-move /Y "{new_exe}" "{exe}" >nul 2>&1 && goto ok
-set /a tries+=1
-if %tries% lss 60 goto retry
-del "{new_exe}" >nul 2>&1
-start "" "{RELEASES_PAGE}"
-start "" "{exe}"
-goto end
-:ok
-start "" "{exe}"
-:end
-(goto) 2>nul & del "%~f0"
-""")
-    return ["cmd", "/c", str(bat)]
+    folder = Path(tempfile.gettempdir())
+    bat = folder / f"sedg_update_{os.getpid()}.bat"
+    marker = folder / f"sedg_update_{os.getpid()}.started"
+    marker.unlink(missing_ok=True)
+    bat.write_text(WINDOWS_SWAP_SCRIPT, encoding="ascii")
+    return ["cmd", "/c", str(bat)], {
+        "SEDG_EXE": str(exe), "SEDG_NEW": str(new_exe), "SEDG_BAK": str(exe.with_name(exe.stem + ".old.exe")),
+        "SEDG_NAME": exe.name, "SEDG_PAGE": RELEASES_PAGE, "SEDG_LOG": str(folder / "sedg_update.log"),
+        "SEDG_UPDATE_MARKER": str(marker),
+        # Without this, the new .exe (same path as this one) takes itself for a worker of this process and
+        # looks for its files in our temporary folder, which is gone by then: it never opens.
+        "PYINSTALLER_RESET_ENVIRONMENT": "1",
+    }
 
 
-def launch_detached(command):
+def confirm_update_started():
+    """Called once the window is open: tells a waiting update script that this version works."""
+    marker = os.environ.pop("SEDG_UPDATE_MARKER", "")
+    if marker:
+        try:
+            Path(marker).write_text("started")
+        except OSError:
+            pass
+
+
+def launch_detached(command, extra_env=None):
     if sys.platform.startswith("win"):
         flags = 0x00000200 | 0x08000000   # new process group, no console window
-        subprocess.Popen(command, creationflags=flags, close_fds=True)
+        subprocess.Popen(command, creationflags=flags, close_fds=True, env={**os.environ, **(extra_env or {})})
     else:
         subprocess.Popen(command, start_new_session=True, close_fds=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1461,11 +1538,11 @@ if __name__ == "__main__":
     }
 
     # Model list / sizes
+    # Recommended lightweight models: one per provider, its newest family in a small size (same list as the website)
     MODEL_SIZES = {
-        "deepseek-r1:14b": "~9.0 GB", "gemma3:4b": "~3.3 GB",  "gemma3:12b": "~8.1 GB",
-        "llama3.1:8b":     "~4.7 GB", "llama3.2:3b": "~2.0 GB", "mistral:7b-instruct": "~4.1 GB",
-        "mistral-small3.2:24b": "~14 GB", "qwen2.5:7b": "~4.4 GB",
-        "qwen2.5:7b-instruct":  "~4.4 GB", "qwen2.5:14b": "~9.0 GB", "qwen3:14b": "~9.3 GB",
+        "gemma4:e2b": "~4.6 GB", "qwen3.5:2b": "~2.7 GB", "llama3.2:3b": "~2.0 GB",
+        "ministral-3:3b": "~3.0 GB", "phi4-mini:3.8b": "~2.5 GB", "granite4.2:3b": "~2.2 GB",
+        "lfm3:1.7b": "~1.1 GB", "nemotron-3-nano:4b": "~2.8 GB", "deepseek-r1:8b": "~5.2 GB",
     }
     MODEL_LIST = list(MODEL_SIZES.keys()) + ["Other Model"]
 
@@ -2803,13 +2880,14 @@ if __name__ == "__main__":
                                             icon="download", icon_color=C["accent"]))
         def run():
             try:
+                extra_env = None
                 if kind == "mac":
                     command = prepare_mac_update(target, asset, os.getpid(), progress)
                 else:
-                    command = prepare_windows_update(target, asset, progress)
+                    command, extra_env = prepare_windows_update(target, asset, progress)
                 root.after(0, lambda: _upd_show("Installing… the helper will reopen",
                                                 icon="progress", icon_color=C["accent"]))
-                launch_detached(command)
+                launch_detached(command, extra_env)
                 root.after(800, _exit_for_update)
             except Exception as ex:
                 reason = f"The update failed: {ex}"   # keep the text: Python clears `ex` after this block
@@ -3183,6 +3261,30 @@ if __name__ == "__main__":
 
     t2_cb.bind("<<ComboboxSelected>>", on_t2_select)
 
+    _install_busy = [False]   # a download is running: the website's button must not change the chosen model
+
+    def _open_install(model):
+        """Website button: bring the window to the front at Install Model with this model chosen."""
+        busy = _install_busy[0]
+        def u():
+            root.deiconify(); root.lift()
+            root.attributes("-topmost", True)
+            root.after(400, lambda: root.attributes("-topmost", False))
+            root.focus_force()
+            select_tab(1)
+            if busy:
+                return
+            t2_var.set(model if model in MODEL_SIZES else "Other Model")
+            if model not in MODEL_SIZES:
+                t2_ov.set(model)
+            on_t2_select()
+            if model not in MODEL_SIZES:
+                t2_stat.set("note", f"{model} filled in. Click Install Model.")
+        root.after(0, u)
+        return {"success": not busy, **({"reason": "busy"} if busy else {})}
+
+    _OPEN_INSTALL["handler"] = _open_install
+
     def do_install():
         val   = t2_var.get()
         model = (t2_ov.get().strip() if val == "Other Model"
@@ -3190,6 +3292,7 @@ if __name__ == "__main__":
         if not model:
             t2_stat.set("error", "Please select or enter a model name."); return
 
+        _install_busy[0] = True
         t2_btn.config(state="busy", text="Installing…")
         _clear_suggestions()
         t2_stat.clear()
@@ -3211,7 +3314,7 @@ if __name__ == "__main__":
                 t2_pg["value"] = 100; t2_pl.config(text="")
                 t2_stat.set("success", f"{model} is ready to use.",
                             link="↗  Open SEDG at synthstudy.vercel.app", url="https://synthstudy.vercel.app")
-                t2_btn.config(state="normal", text="Install Model")
+                _install_busy[0] = False; t2_btn.config(state="normal", text="Install Model")
                 t2_badge.set("success", "Installed", icon="check"); t2_badge.grid()
                 refresh_t3()   # show the new model in Manage Models
             root.after(0, u)
@@ -3221,7 +3324,7 @@ if __name__ == "__main__":
                 t2_stat.set("error", "Error:", msg)
                 _show_suggestions(suggestions)
                 t2_pf.grid_remove()
-                t2_btn.config(state="normal", text="Install Model")
+                _install_busy[0] = False; t2_btn.config(state="normal", text="Install Model")
                 t2_scroll.reveal(t2_stat, t2_btn)   # the message (and the names to pick) in view
             root.after(0, u)
 
@@ -3507,6 +3610,10 @@ if __name__ == "__main__":
     Thread(target=do_check, daemon=True).start()
     root.after(800, refresh_t3)
     root.after(1500, check_updates_async)
+    root.after(300, confirm_update_started)
+    if os.environ.pop("SEDG_UPDATE_FAILED", ""):   # the update script put this version back
+        root.after(2500, lambda: _manual_update("The new version did not start, so your previous version was "
+                                                "put back. Nothing was lost."))
 
     def on_close():
         try:

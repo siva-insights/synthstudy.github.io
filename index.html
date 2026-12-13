@@ -1439,23 +1439,28 @@
           </label>
           <select id="modelChoice" name="modelChoice" onchange="updateInputEstimate(); updateModelCapabilityDisplay('modelChoice'); toggleOtherModelInput('modelChoice'); scheduleLocalThinkingCheck(0);">
             <option value="">Select a model</option>
-            <option value="deepseek-r1:14b">deepseek-r1:14b</option>
-            <option value="gemma3:4b">gemma3:4b</option>
-            <option value="gemma3:12b">gemma3:12b</option>
-            <option value="llama3.1:8b">llama3.1:8b</option>
-            <option value="llama3.2:3b">llama3.2:3b</option>
-            <option value="mistral:7b-instruct">mistral:7b-instruct</option>
-            <option value="mistral-small3.2:24b">mistral-small3.2:24b</option>
-            <option value="qwen2.5:7b">qwen2.5:7b</option>
-            <option value="qwen2.5:7b-instruct">qwen2.5:7b-instruct</option>
-            <option value="qwen2.5:14b">qwen2.5:14b</option>
-            <option value="qwen3:14b">qwen3:14b</option>
+            <optgroup label="Recommended lightweight models">
+              <option value="gemma4:e2b">gemma4:e2b · Google · 4.6 GB</option>
+              <option value="qwen3.5:2b">qwen3.5:2b · Alibaba · 2.7 GB</option>
+              <option value="llama3.2:3b">llama3.2:3b · Meta · 2.0 GB</option>
+              <option value="ministral-3:3b">ministral-3:3b · Mistral · 3.0 GB</option>
+              <option value="phi4-mini:3.8b">phi4-mini:3.8b · Microsoft · 2.5 GB</option>
+              <option value="granite4.2:3b">granite4.2:3b · IBM · 2.2 GB</option>
+              <option value="lfm3:1.7b">lfm3:1.7b · Liquid AI · 1.1 GB</option>
+              <option value="nemotron-3-nano:4b">nemotron-3-nano:4b · NVIDIA · 2.8 GB</option>
+              <option value="deepseek-r1:8b">deepseek-r1:8b · DeepSeek · 5.2 GB</option>
+            </optgroup>
             <option value="other">Other Model</option>
           </select>
           <input type="text" id="modelChoiceOther" name="modelChoiceOther" class="other-model-input" placeholder="Enter model name (e.g. llama3.2:1b)" oninput="updateInputEstimate(); scheduleLocalThinkingCheck();" hidden>
           <div id="modelChoiceOtherHint" class="model-capability-info" hidden>Tip: names from <a href="https://ollama.com/library" target="_blank" rel="noopener">ollama.com/library</a> (e.g. llama3.2:1b) run most reliably. Hugging Face models (hf.co/…) may not work with every Ollama version.</div>
           <div id="localModelsNote" class="model-capability-info"></div>
           <div id="modelChoiceCapability" class="model-capability-info"></div>
+          <div id="localInstallPrompt" class="model-capability-info" hidden>
+            <span id="localInstallText"></span>
+            <div class="helper-buttons inline-actions"><button type="button" onclick="openInstallInHelper()">Install in OLSEDG Helper</button></div>
+            <div id="localInstallResult" role="status"></div>
+          </div>
           <!-- Reasoning (thinking) for local models: shown once the OLSEDG Helper reports what the model supports -->
           <div id="localThinkingSection" class="field local-thinking-field" hidden>
             <label for="localThinking">Reasoning (thinking):
@@ -2271,7 +2276,24 @@ Important rules:
 
     // Local model menu: the models installed on this computer (as the OLSEDG Helper reports them) come first,
     // then the recommended list minus anything already installed. Without the helper the menu stays as it was.
-    let _localRecommendedModels = null;
+    // Recommended lightweight models: one per provider, its newest family in a small download that can still answer
+    // a survey (about 2B parameters or more). Checked against ollama.com/library on 2026-12-13.
+    // gb = download size; image = accepts images; ollama = oldest Ollama version that runs it ("" = not stated).
+    // Keep in step with MODEL_SIZES in backend/app.py.
+    const LOCAL_LIGHT_MODELS = {
+      "gemma4:e2b": { provider: "Google", gb: 4.6, image: true, ollama: "0.30.9" },
+      "qwen3.5:2b": { provider: "Alibaba", gb: 2.7, image: true, ollama: "0.30.0" },
+      "llama3.2:3b": { provider: "Meta", gb: 2.0, image: false, ollama: "" },
+      "ministral-3:3b": { provider: "Mistral", gb: 3.0, image: true, ollama: "" },
+      "phi4-mini:3.8b": { provider: "Microsoft", gb: 2.5, image: false, ollama: "" },
+      "granite4.2:3b": { provider: "IBM", gb: 2.2, image: false, ollama: "" },
+      "lfm3:1.7b": { provider: "Liquid AI", gb: 1.1, image: false, ollama: "0.40.13" },
+      "nemotron-3-nano:4b": { provider: "NVIDIA", gb: 2.8, image: false, ollama: "0.17.1" },
+      "deepseek-r1:8b": { provider: "DeepSeek", gb: 5.2, image: false, ollama: "" },
+    };
+    let _installedLocalModels = null;   // names the helper reports; null while the helper or Ollama isn't reachable
+    let _localOllamaVersion = "";
+    const _localModelInputs = {};       // installed model → what Ollama says it accepts, e.g. ["text", "image"]
     let _localModelsCheckedAt = 0;
 
     async function refreshInstalledLocalModels(force = false) {
@@ -2280,14 +2302,12 @@ Important rules:
       if (document.querySelector('input[name="llmProviderType"]:checked')?.value !== "local") return;
       if (!force && Date.now() - _localModelsCheckedAt < 5000) return;
       _localModelsCheckedAt = Date.now();
-      if (!_localRecommendedModels) {
-        _localRecommendedModels = [...select.options].map(o => o.value).filter(v => v && v !== "other");
-      }
       let installed = null;   // null: helper not reachable or Ollama not running
       try {
         const response = await fetch("http://localhost:8000/check-model/_");
         const data = await response.json();
         if (data.ollama_running && Array.isArray(data.installed_models)) {
+          _localOllamaVersion = data.ollama_version || "";
           installed = data.installed_models
             .filter(name => !/embed/i.test(name))   // embedding models can't write answers
             .sort((a, b) => a.localeCompare(b));
@@ -2296,21 +2316,75 @@ Important rules:
       renderLocalModelOptions(installed);
     }
 
+    function isLocalModelInstalled(name) {
+      return (_installedLocalModels || []).some(n => n === name || n === `${name}:latest`);
+    }
+
+    function versionIsOlder(version, needed) {
+      const parts = v => String(v).split(/[.-]/).slice(0, 3).map(x => parseInt(x) || 0);
+      const [a, b] = [parts(version), parts(needed)];
+      for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0);
+      return false;
+    }
+
+    // Chosen local model that isn't installed yet: its size, the Ollama it needs, and a button to the helper
+    function updateLocalInstallPrompt() {
+      const box = document.getElementById("localInstallPrompt");
+      const isLocal = document.querySelector('input[name="llmProviderType"]:checked')?.value === "local";
+      const model = getLocalModelName();
+      const light = LOCAL_LIGHT_MODELS[model];
+      const show = isLocal && !!model && !isLocalModelInstalled(model) && (!!light || _installedLocalModels !== null);
+      if (box.dataset.model !== model || !show) document.getElementById("localInstallResult").textContent = "";
+      box.dataset.model = model;
+      box.hidden = !show;
+      if (!show) return;
+      const size = light ? ` (${light.gb.toFixed(1)} GB download)` : "";
+      let text = _installedLocalModels === null ? `${model} has to be installed before you can use it${size}.` : `${model} is not installed yet${size}.`;
+      if (light?.ollama && _localOllamaVersion && versionIsOlder(_localOllamaVersion, light.ollama)) {
+        text += ` It needs Ollama ${light.ollama} or newer and you have ${_localOllamaVersion}, so update Ollama first (ollama.com/download).`;
+      }
+      document.getElementById("localInstallText").textContent = text;
+    }
+
+    // Opens the helper's Install Model step with the name filled in. The user starts the download there.
+    async function openInstallInHelper() {
+      const model = getLocalModelName();
+      const result = document.getElementById("localInstallResult");
+      result.textContent = "Opening the OLSEDG Helper…";
+      try {
+        const response = await fetch("http://localhost:8000/open-install", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 404) {
+          result.textContent = `Your OLSEDG Helper is an older version. Update it, or open its Install Model step and enter ${model} under Other Model.`;
+        } else if (data.success) {
+          result.textContent = `The OLSEDG Helper is open with ${model} filled in. Click Install Model there. If you can't see it, look for it in your taskbar or Dock.`;
+        } else if (data.reason === "busy") {
+          result.textContent = "The OLSEDG Helper is already downloading a model. Try again when it has finished.";
+        } else {
+          result.textContent = `Open the OLSEDG Helper's Install Model step and enter ${model} under Other Model.`;
+        }
+      } catch (_) {
+        result.textContent = "The OLSEDG Helper isn't running. Open it first, then click the button again.";
+      }
+    }
+
     function renderLocalModelOptions(installed) {
       const select = document.getElementById("modelChoice");
       const note = document.getElementById("localModelsNote");
       const previous = select.value;
-      const isInstalled = name => (installed || []).some(n => n === name || n === `${name}:latest`);
+      const changed = JSON.stringify(installed) !== JSON.stringify(_installedLocalModels);
+      _installedLocalModels = installed;
       const option = value => `<option value="${escapeHTML(value)}">${escapeHTML(value)}</option>`;
+      const lightOption = name => `<option value="${name}">${name} · ${LOCAL_LIGHT_MODELS[name].provider} · ${LOCAL_LIGHT_MODELS[name].gb.toFixed(1)} GB</option>`;
       let html = '<option value="">Select a model</option>';
-      if (installed && installed.length) {
+      if (installed?.length) {
         html += `<optgroup label="Installed on this computer">${installed.map(option).join("")}</optgroup>`;
-        const notInstalled = _localRecommendedModels.filter(name => !isInstalled(name));
-        if (notInstalled.length) {
-          html += `<optgroup label="Recommended (install in OLSEDG Helper first)">${notInstalled.map(option).join("")}</optgroup>`;
-        }
-      } else {
-        html += _localRecommendedModels.map(option).join("");
+      }
+      const toSuggest = Object.keys(LOCAL_LIGHT_MODELS).filter(name => !isLocalModelInstalled(name));
+      if (toSuggest.length) {
+        html += `<optgroup label="Recommended lightweight models${installed?.length ? " (not installed yet)" : ""}">${toSuggest.map(lightOption).join("")}</optgroup>`;
       }
       html += '<option value="other">Other Model</option>';
       select.innerHTML = html;
@@ -2319,6 +2393,8 @@ Important rules:
       select.value = kept;
       if (kept !== previous) {   // the chosen model was uninstalled: clear it, as if chosen by hand
         updateInputEstimate(); updateModelCapabilityDisplay("modelChoice"); toggleOtherModelInput("modelChoice"); scheduleLocalThinkingCheck(0);
+      } else if (changed && kept) {
+        scheduleLocalThinkingCheck(0);   // e.g. the chosen model has just been installed
       }
       const refresh = ' <a href="#" onclick="refreshInstalledLocalModels(true); return false;">Refresh list</a>';
       note.innerHTML = installed === null
@@ -2374,6 +2450,7 @@ Important rules:
       const isLocal = document.querySelector('input[name="llmProviderType"]:checked')?.value === "local";
       const model = getLocalModelName();
       const seq = ++_localThinkingSeq;
+      updateLocalInstallPrompt();
       if (!isLocal || !model) { section.hidden = true; return; }
       let info = null;
       try {
@@ -2381,6 +2458,9 @@ Important rules:
         if (response.ok) info = await response.json();
       } catch (_) { /* helper not running, or an older helper without this check */ }
       if (seq !== _localThinkingSeq) return;
+      if (info?.installed && info.inputs?.length) _localModelInputs[model] = info.inputs;
+      updateModelCapabilityDisplay("modelChoice");
+      updateLocalInstallPrompt();
       if (!info?.success || !info.installed) { section.hidden = true; return; }
       const previous = _pendingLocalThinking ?? (select.disabled ? "" : select.value);
       const options = !info.thinking ? [["", "Not available for this model"]]
@@ -3576,6 +3656,14 @@ Important rules:
       // Local Ollama models share one context window for input + output combined.
       // Cloud model figures are max input/output tokens (per provider docs) x0.75 words/token, floored to the nearest 1,000.
       const limits = {
+        "gemma4:e2b": { inputWords: 98000, outputWords: 98000 },
+        "qwen3.5:2b": { inputWords: 196000, outputWords: 196000 },
+        "ministral-3:3b": { inputWords: 196000, outputWords: 196000 },
+        "phi4-mini:3.8b": { inputWords: 98000, outputWords: 98000 },
+        "granite4.2:3b": { inputWords: 98000, outputWords: 98000 },
+        "lfm3:1.7b": { inputWords: 196000, outputWords: 196000 },
+        "nemotron-3-nano:4b": { inputWords: 196000, outputWords: 196000 },
+        "deepseek-r1:8b": { inputWords: 98000, outputWords: 98000 },
         "deepseek-r1:14b": { inputWords: 98000, outputWords: 98000 },
         "gemma3:4b": { inputWords: 98000, outputWords: 98000 },
         "gemma3:12b": { inputWords: 98000, outputWords: 98000 },
@@ -6317,15 +6405,32 @@ Important rules:
       // Local (Ollama)
       "deepseek-r1:14b": "text", "gemma3:4b": "multimodal", "gemma3:12b": "multimodal",
       "llama3.1:8b": "text", "llama3.2:3b": "text", "mistral:7b-instruct": "text",
-      "mistral-small3.2:24b": "text", "qwen2.5:7b": "text", "qwen2.5:7b-instruct": "text",
+      "mistral-small3.2:24b": "multimodal", "qwen2.5:7b": "text", "qwen2.5:7b-instruct": "text",
       "qwen2.5:14b": "text", "qwen3:14b": "text"
     };
+
+    // Local models: what Ollama itself reports (installed models), else the lists above
+    function showLocalModelInputs(info) {
+      const model = getLocalModelName();
+      const typed = document.getElementById("modelChoice").value === "other";
+      const light = LOCAL_LIGHT_MODELS[model];
+      const known = MODEL_CAPABILITIES[model];
+      const inputs = _localModelInputs[model]
+        || (light ? ["text", ...(light.image ? ["image"] : [])] : known ? ["text", ...(known === "multimodal" ? ["image"] : [])] : null);
+      const images = !!inputs?.includes("image");
+      info.className = `model-capability-info ${!model ? "" : images ? "multimodal" : "text-only"}`.trim();
+      if (!model || (!inputs && typed)) { info.textContent = ""; return; }
+      info.textContent = !inputs ? "Input capabilities for this model are not known."
+        : (images ? "This model accepts text and image input." : "This model accepts text input only.")
+          + (inputs.includes("audio") ? " It can also take audio, but OLSEDG doesn't send audio yet." : "");
+    }
 
     function updateModelCapabilityDisplay(selectId) {
       const sel = document.getElementById(selectId);
       const info = document.getElementById(selectId + "Capability");
       if (!sel || !info) return;
       const val = sel.value;
+      if (selectId === "modelChoice") { showLocalModelInputs(info); return; }
       if (!val || val === "other") {
         info.textContent = ""; info.className = "model-capability-info";
         if (val === "other" && selectId === "openRouterModelChoice") scheduleOtherOpenRouterModelCheck(0);
