@@ -1058,16 +1058,15 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 "respondents_at_once": run_settings["parallel"],
             }
 
-        def _stop_now(done):
+        def _stop_now(done, message=None, reason="user"):
+            message = message or f"Generation stopped after {done} respondents."
             if csv_path.exists():
                 _xp = DOWNLOADS_DIR / xlsx_filename
                 _write_xlsx_with_manifest(csv_path, _xp, _manifest())
                 csv_path.unlink(missing_ok=True)
-                update_job(job_id, status="stopped", xlsx_path=str(_xp),
-                           message=f"Generation stopped after {done} respondents.")
+                update_job(job_id, status="stopped", xlsx_path=str(_xp), message=message, stop_reason=reason)
             else:
-                update_job(job_id, status="stopped",
-                           message=f"Generation stopped after {done} respondents.")
+                update_job(job_id, status="stopped", message=message, stop_reason=reason)
 
         # Build every respondent's prompt up front
         respondents = []
@@ -1178,6 +1177,14 @@ def run_generation_job(job_id: str, data: GenerateRequest):
 
                 prompt_words = len(str(prompt).split())
 
+                # No text at all from the model (not even after its retries) means it is not generating
+                # responses: record this row and stop the run, instead of filling the file with empty rows.
+                # Text that just isn't in the answer format is fine: that row is "invalid" and the run goes on.
+                no_output = not str(raw_response).strip()
+                if no_output:
+                    validation = "error"
+                    raw_response = "(no text from the model)"
+
                 row = {
                     "respondent_id": respondent_id,
                     "study_name": data.study_name,
@@ -1224,6 +1231,20 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                     header=False,
                     index=False
                 )
+
+                if no_output:
+                    attempts = f"{retry_count} attempt{'s' if retry_count != 1 else ''}"
+                    if raw_thinking.strip():
+                        why, tip = ("it wrote only thinking and no answer",
+                                    "Try setting Reasoning (thinking) to Off, or choose another model.")
+                    else:
+                        why, tip = ("it returned no text at all",
+                                    "This usually means the model does not work with Ollama's chat format "
+                                    "(common with some Hugging Face models). Try another model.")
+                    _stop_now(i + 1, f"{data.model_name} is not generating responses: {why} for respondent "
+                                     f"{respondent_id} ({attempts}). The run was stopped to save time. {tip}",
+                              reason="no_output")
+                    return
 
                 completed = i + 1
                 pending = total_needed - completed
