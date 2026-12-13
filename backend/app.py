@@ -608,6 +608,20 @@ def _to_jpeg_base64(b64_str: str) -> str:
     return base64.b64encode(buf.getvalue()).decode("utf-8")
 
 
+def ollama_error_message(model_name, prefix, status_code, text):
+    """Ollama's error, with a plain explanation first when the model cannot run in this Ollama at all."""
+    raw = f"{prefix} {status_code}: {text}"
+    arch = re.search(r"unknown model architecture: '([^']+)'", text)
+    if arch:
+        return (f"{model_name} can't run in your version of Ollama: its model type ('{arch.group(1)}') is not "
+                f"supported. Update Ollama, or choose another model. Details: {raw}")
+    if re.search(r"failed to read tensor info|error loading model|failed to load model", text):
+        return (f"{model_name} can't run in your version of Ollama: Ollama could not load the model file "
+                f"(its format is probably newer than this Ollama supports). Update Ollama, or choose another "
+                f"model. Details: {raw}")
+    return raw
+
+
 def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx=None, think=None, with_thinking=False):
     num_ctx = num_ctx or estimate_num_ctx(prompt)
 
@@ -634,9 +648,7 @@ def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx
             body["think"] = think
         response = requests.post(f"{OLLAMA_URL}/api/chat", json=body, timeout=900)
         if not response.ok:
-            raise RuntimeError(
-                f"Ollama vision error {response.status_code}: {response.text}"
-            )
+            raise RuntimeError(ollama_error_message(model_name, "Ollama vision error", response.status_code, response.text))
         message = response.json().get("message", {})
         text, thinking = message.get("content", ""), message.get("thinking") or ""
     else:
@@ -645,9 +657,7 @@ def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx
             body["think"] = think
         response = requests.post(f"{OLLAMA_URL}/api/generate", json=body, timeout=900)
         if not response.ok:
-            raise RuntimeError(
-                f"Ollama /api/generate error {response.status_code}: {response.text}"
-            )
+            raise RuntimeError(ollama_error_message(model_name, "Ollama /api/generate error", response.status_code, response.text))
         result = response.json()
         text, thinking = result.get("response", ""), result.get("thinking") or ""
     return (text, thinking) if with_thinking else text
@@ -678,7 +688,16 @@ def parse_answers(raw_text, questions):
             match = re.search(pattern, raw_text, re.IGNORECASE)
 
             if match:
-                value = float(match.group(1)) if is_continuous else int(match.group(1))
+                text_value = match.group(1).rstrip(".")   # "Q1 = 4." ends a sentence: it is 4
+                if not is_continuous and re.fullmatch(r"-?\d+\.0+", text_value):
+                    text_value = text_value.split(".")[0]   # 4.0 is the whole number 4
+                if not is_continuous and not re.fullmatch(r"-?\d+", text_value):
+                    # A decimal (e.g. 0.24) on a whole-number scale is not an allowed answer: leave this
+                    # question blank and mark it invalid; the raw response keeps what the model wrote
+                    answers[f"Q{q_num}"] = ""
+                    invalid_questions.append(f"Q{q_num}")
+                    continue
+                value = float(text_value) if is_continuous else int(text_value)
                 answers[f"Q{q_num}"] = value
 
                 if not (min_code <= value <= max_code):
@@ -1042,16 +1061,30 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 "respondents_at_once": run_settings["parallel"],
             }
 
-        def _stop_now(done):
+        def _stop_now(done, message=None, reason="user"):
+            message = message or f"Generation stopped after {done} respondents."
             if csv_path.exists():
                 _xp = DOWNLOADS_DIR / xlsx_filename
                 _write_xlsx_with_manifest(csv_path, _xp, _manifest())
                 csv_path.unlink(missing_ok=True)
-                update_job(job_id, status="stopped", xlsx_path=str(_xp),
-                           message=f"Generation stopped after {done} respondents.")
+                update_job(job_id, status="stopped", xlsx_path=str(_xp), message=message, stop_reason=reason)
             else:
-                update_job(job_id, status="stopped",
-                           message=f"Generation stopped after {done} respondents.")
+                update_job(job_id, status="stopped", message=message, stop_reason=reason)
+
+        EMPTY_STREAK_LIMIT = 10   # respondents in a row with no text at all before the run is stopped
+        empty = {"streak": 0, "total": 0, "thinking_only": False}
+
+        def _no_output_message(count, first_id, last_id, everyone=False):
+            if empty["thinking_only"]:
+                why, tip = "it wrote only thinking and no answer", \
+                           "Try setting Reasoning (thinking) to Off, or choose another model."
+            else:
+                why, tip = "it returned no text at all", ("This usually means the model does not work with "
+                                                          "Ollama's chat format (common with some Hugging Face "
+                                                          "models). Try another model.")
+            who = (f"any of the {count} respondents" if everyone
+                   else f"{count} respondents in a row (respondents {first_id}–{last_id})")
+            return f"{data.model_name} is not generating responses: {why} for {who}. {tip}"
 
         # Build every respondent's prompt up front
         respondents = []
@@ -1162,6 +1195,18 @@ def run_generation_job(job_id: str, data: GenerateRequest):
 
                 prompt_words = len(str(prompt).split())
 
+                # No text at all from the model (even after its retries): the row is an error. Ten such
+                # respondents in a row stop the run. Text that isn't in the answer format is fine: that
+                # row is "invalid" and the run goes on.
+                no_output = not str(raw_response).strip()
+                if no_output:
+                    validation = "error"
+                    raw_response = "(no text from the model)"
+                    empty["streak"] += 1; empty["total"] += 1
+                    empty["thinking_only"] = bool(raw_thinking.strip())
+                else:
+                    empty["streak"] = 0
+
                 row = {
                     "respondent_id": respondent_id,
                     "study_name": data.study_name,
@@ -1209,6 +1254,12 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                     index=False
                 )
 
+                if empty["streak"] >= EMPTY_STREAK_LIMIT:
+                    _stop_now(i + 1, _no_output_message(empty["streak"], respondent_id - empty["streak"] + 1,
+                                                        respondent_id) + " The run was stopped to save time.",
+                              reason="no_output")
+                    return
+
                 completed = i + 1
                 pending = total_needed - completed
                 percent = round((completed / total_needed) * 100, 1)
@@ -1232,6 +1283,12 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 )
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
+
+        # A short run (fewer than 10 respondents) where the model never wrote anything is reported the same way
+        if empty["total"] and empty["total"] == total_needed:
+            _stop_now(total_needed, _no_output_message(total_needed, 1, total_needed, everyone=True),
+                      reason="no_output")
+            return
 
         # Convert the temp CSV to XLSX (+ manifest sheet) then remove the CSV
         xlsx_path = DOWNLOADS_DIR / xlsx_filename

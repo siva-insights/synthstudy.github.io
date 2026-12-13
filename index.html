@@ -6228,7 +6228,9 @@ Important rules:
             _activeJobId = null;
 
             const isComplete = data.status === "complete";
-            const title = isComplete ? "Generation Complete" : "Generation Stopped";
+            const noOutput = data.stop_reason === "no_output";   // the model returned no text at all
+            const title = isComplete ? "Generation Complete"
+              : noOutput ? "Generation Stopped: the model is not generating responses" : "Generation Stopped";
             const color = isComplete ? "#067647" : "#b54708";
             const msg   = isComplete ? `All ${data.total} responses generated.` : escapeHTML(data.message);
 
@@ -6236,6 +6238,7 @@ Important rules:
               <div class="preview-box ${isComplete ? "is-success" : "is-warn"}">
                 <div class="preview-title">${title}</div>
                 <p>${msg}</p>
+                ${noOutput ? renderErrorHelp(data.message) : ""}
                 <p id="dlStatusMsg" class="status-line" style="color:${color};">
                   ✓ Your response file has been saved to your <strong>Downloads</strong> folder and is also downloading now.
                 </p>
@@ -6272,6 +6275,7 @@ Important rules:
               <div class="preview-box is-error">
                 <div class="preview-title">Generation Failed</div>
                 <p>${escapeHTML(data.message)}</p>
+                ${renderErrorHelp(data.message)}
               </div>
             `;
           }
