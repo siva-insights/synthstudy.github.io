@@ -1453,6 +1453,7 @@
             <option value="other">Other Model</option>
           </select>
           <input type="text" id="modelChoiceOther" name="modelChoiceOther" class="other-model-input" placeholder="Enter model name (e.g. llama3.2:1b)" oninput="updateInputEstimate(); scheduleLocalThinkingCheck();" hidden>
+          <div id="modelChoiceOtherHint" class="model-capability-info" hidden>Tip: names from <a href="https://ollama.com/library" target="_blank" rel="noopener">ollama.com/library</a> (e.g. llama3.2:1b) run most reliably. Hugging Face models (hf.co/…) may not work with every Ollama version.</div>
           <div id="localModelsNote" class="model-capability-info"></div>
           <div id="modelChoiceCapability" class="model-capability-info"></div>
           <!-- Reasoning (thinking) for local models: shown once the OLSEDG Helper reports what the model supports -->
@@ -2251,6 +2252,15 @@ Important rules:
       if (!select || !otherInput) return;
 
       otherInput.hidden = select.value !== "other";
+      const hint = document.getElementById(`${selectId}OtherHint`);   // e.g. the local "ollama.com/library" tip
+      if (hint) hint.hidden = otherInput.hidden;
+    }
+
+    // Validate Setup: a short note when the helper reports that Ollama is out of date (newer helpers only)
+    function ollamaUpdateNote(modelData) {
+      if (!modelData?.ollama_update_available) return "";
+      return `<br>⚠ Your Ollama (${escapeHTML(modelData.ollama_version)}) is out of date; the latest is ${escapeHTML(modelData.ollama_latest)}.
+        Update it (Ollama menu → Check for Updates, or <a href="https://ollama.com/download" target="_blank" rel="noopener">ollama.com/download</a>) so newer models run smoothly.`;
     }
 
     // Local model actually chosen: the typed name when "Other Model" is selected
@@ -3134,13 +3144,13 @@ Important rules:
         if (!modelData.ready_to_use) {
           statusBox.innerHTML = `
             ❌ OLSEDG Helper and Ollama are running, but <b>${escapeHTML(modelName)}</b> is not installed locally.<br>
-            Please install this model in Ollama first.
+            Please install this model in Ollama first.${ollamaUpdateNote(modelData)}
           `;
           return;
         }
     
         statusBox.innerHTML = `
-          ✅ Setup complete. OLSEDG Helper is running, Ollama is available, and <b>${escapeHTML(modelName)}</b> is ready to use.
+          ✅ Setup complete. OLSEDG Helper is running, Ollama is available, and <b>${escapeHTML(modelName)}</b> is ready to use.${ollamaUpdateNote(modelData)}
         `;
         updateLocalThinkingOptions();
         refreshInstalledLocalModels(true);

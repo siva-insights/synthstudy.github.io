@@ -347,6 +347,44 @@ def huggingface_tag_help(model, error):
             f"Click one of the names below to use it, then click Install Model.", working)
 
 
+# Latest Ollama release (GitHub), fetched in the background and cached for 6 hours so no check waits on it
+_OLLAMA_LATEST = {"version": "", "checked": 0.0, "busy": False}
+
+
+def _version_tuple(version):
+    return tuple(int(x) for x in re.findall(r"\d+", version or "")[:3])
+
+
+def _refresh_latest_ollama():
+    try:
+        tag = requests.get("https://api.github.com/repos/ollama/ollama/releases/latest", timeout=10,
+                           headers={"Accept": "application/vnd.github+json"}).json().get("tag_name", "")
+        if re.match(r"v?\d+\.\d+", tag or ""):
+            _OLLAMA_LATEST["version"] = tag.lstrip("v")
+    except Exception:
+        pass
+    finally:
+        _OLLAMA_LATEST["checked"] = time.time()
+        _OLLAMA_LATEST["busy"] = False
+
+
+def ollama_version_status(wait=False):
+    """{"installed": "0.31.1", "latest": "0.40.22", "update_available": True} (empty strings when unknown)."""
+    if not _OLLAMA_LATEST["busy"] and time.time() - _OLLAMA_LATEST["checked"] > 6 * 3600:
+        _OLLAMA_LATEST["busy"] = True
+        worker = Thread(target=_refresh_latest_ollama, daemon=True)
+        worker.start()
+        if wait:
+            worker.join(12)
+    try:
+        installed = requests.get(f"{OLLAMA_URL}/api/version", timeout=3).json().get("version", "")
+    except Exception:
+        installed = ""
+    latest = _OLLAMA_LATEST["version"]
+    return {"installed": installed, "latest": latest,
+            "update_available": bool(installed and latest and _version_tuple(installed) < _version_tuple(latest))}
+
+
 @app.get("/check-model/{model_name:path}", dependencies=[Depends(check_origin)])
 def check_model(model_name: str):
     try:
@@ -364,6 +402,7 @@ def check_model(model_name: str):
             "model_installed": model_installed,
             "ready_to_use": model_installed,
             "installed_models": installed_models,
+            **{f"ollama_{k}" if k != "installed" else "ollama_version": v for k, v in ollama_version_status().items()},
         }
 
     except requests.exceptions.RequestException:
@@ -614,11 +653,11 @@ def ollama_error_message(model_name, prefix, status_code, text):
     arch = re.search(r"unknown model architecture: '([^']+)'", text)
     if arch:
         return (f"{model_name} can't run in your version of Ollama: its model type ('{arch.group(1)}') is not "
-                f"supported. Update Ollama, or choose another model. Details: {raw}")
+                f"supported. Update Ollama, or choose a model from ollama.com/library. Details: {raw}")
     if re.search(r"failed to read tensor info|error loading model|failed to load model", text):
         return (f"{model_name} can't run in your version of Ollama: Ollama could not load the model file "
-                f"(its format is probably newer than this Ollama supports). Update Ollama, or choose another "
-                f"model. Details: {raw}")
+                f"(its format is probably newer than this Ollama supports). Update Ollama, or choose a model "
+                f"from ollama.com/library. Details: {raw}")
     return raw
 
 
@@ -2131,7 +2170,8 @@ if __name__ == "__main__":
         KINDS = {"success": (C["success_bg"], C["success_border"], C["success"], "check"),
                  "error": (C["danger_bg"], C["danger_border"], C["danger"], "alert"),
                  "progress": (C["info_bg"], C["info_border"], C["info"], "progress"),
-                 "note": (C["surface3"], C["border_strong"], C["text3"], "check")}
+                 "note": (C["surface3"], C["border_strong"], C["text3"], "check"),
+                 "update": (C["info_bg"], C["info_border"], C["info"], "download")}
 
         def __init__(self, parent):
             bg = parent.cget("bg")
@@ -2954,11 +2994,20 @@ if __name__ == "__main__":
             for _ in range(12):
                 time.sleep(1)
                 if _ollama_ok(): ok = True; break
+        versions = ollama_version_status(wait=True) if ok else {}
         def u():
             if ok:
                 refresh_t3()   # Ollama may have just started: list its models now
-                t1_stat.set("success", "Ollama is running.",
-                            "Proceed to Install Model to choose your LLM.")
+                if versions.get("update_available"):
+                    t1_stat.set("update", "Ollama is running, but an update is available.",
+                                f"You have Ollama {versions['installed']}; the latest is {versions['latest']}. "
+                                "Newer models need the latest Ollama: use Check for Updates in the Ollama menu, "
+                                "or download it.", link="↗  ollama.com/download", url="https://ollama.com/download")
+                else:
+                    current = (f"Ollama {versions['installed']} is up to date. "
+                               if versions.get("installed") and versions.get("latest") else "")
+                    t1_stat.set("success", "Ollama is running.",
+                                current + "Proceed to Install Model to choose your LLM.")
             elif _ollama_installed():
                 t1_stat.set("error", "Could not start Ollama.",
                             "Try opening Ollama manually, then click Check Again.")
@@ -3016,7 +3065,8 @@ if __name__ == "__main__":
     _ep = px(40) + 2 * RP - _els
     t2_oe.pack(fill="x", padx=(RP + 1 + px(11), RP + 1 + px(6)), pady=(_ep // 2, _ep - _ep // 2))
     t2_ofld.attach(t2_oe, "xterm")
-    tk.Label(t2_of, text="Enter model name (e.g. llama3.2:1b from ollama.com/library)",
+    tk.Label(t2_of, text="Names from ollama.com/library (e.g. llama3.2:1b) run most reliably.\n"
+                         "Hugging Face models (hf.co/…) may not work with every Ollama version.",
              font=F["sm"], fg=C["text3"], bg=C["surface"], bd=0, padx=0, pady=0,
              justify="left").grid(row=2, column=0, sticky="w", padx=RP, pady=(px(6) - RP, 0))
 
