@@ -6514,6 +6514,28 @@ Important rules:
       return cloudModelProvider === "openrouter" && /:free$/i.test(String(modelName || "").trim());
     }
 
+    // Free requests left today for this key, from OpenRouter; null when it can't be read (the run then just goes ahead)
+    async function getOpenRouterFreeRequests(apiKey) {
+      try {
+        const response = await fetch("https://openrouter.ai/api/v1/key", { headers: { "Authorization": `Bearer ${apiKey}` }, signal: AbortSignal.timeout(8000) });
+        if (!response.ok) return null;
+        const free = (await response.json()).data?.free_model_daily_requests;
+        return Number.isFinite(free?.remaining) && Number.isFinite(free?.limit) ? free : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    // True = go ahead. Asks first when a free model can't finish the study with today's free requests.
+    async function confirmFreeRequestsLeft(apiKey, needed) {
+      const free = await getOpenRouterFreeRequests(apiKey);
+      if (!free || free.remaining >= needed) return true;
+      const left = Math.max(0, free.remaining);
+      _log(`[FREE LIMIT] ${left} of ${free.limit} free requests left today, study needs at least ${needed}`);
+      return confirm(`You have ${left} of ${free.limit} free OpenRouter requests left today, and this study needs at least ${needed} (more if answers have to be retried). `
+        + `The run would stop part-way. ${freeLimitResetText()}\n\nRun it anyway?`);
+    }
+
     async function waitForFreeModelTurn() {
       const now = Date.now();
       const at = Math.max(now, _freeModelNextRequestAt);
@@ -7022,7 +7044,18 @@ Important rules:
       }
 
       const data = await response.json();
-      return { text: data.choices?.[0]?.message?.content || "", reasoningSent: describeReasoningField(reasoningField) };
+      const text = data.choices?.[0]?.message?.content || "";
+      // An error while the model was answering arrives inside a 200 reply, at the top level or on the choice
+      const replyError = data.error || data.choices?.[0]?.error;
+      if (replyError && !text.trim()) {
+        _log(`    ← OpenRouter error inside a 200 reply: ${JSON.stringify(replyError).slice(0, 300)}`);
+        const err = new Error(`OpenRouter API error (${replyError.code || "in reply"}): ${JSON.stringify({ error: replyError })}`);
+        err.status = Number(replyError.code) || undefined;
+        err.insideReply = true;
+        if (err.status === 429) err.isRateLimit = true;
+        throw err;
+      }
+      return { text, reasoningSent: describeReasoningField(reasoningField) };
     }
 
     // Generation orchestration — Cloud: provider dispatch, answer parsing, retry logic, batch runner
@@ -7114,11 +7147,20 @@ Important rules:
       return { answers, validation, invalidQuestions };
     }
 
-    async function getValidCloudResponse(cloudModelProvider, apiKey, modelName, prompt, temperature, questionNumbers, imagesData = {}, maxRetries = 5, cacheOpts = null) {
+    async function getValidCloudResponse(cloudModelProvider, apiKey, modelName, prompt, temperature, questionNumbers, imagesData = {}, maxRetries = 5, cacheOpts = null, isStopped = () => false) {
       let last = { answers: {}, validation: "invalid", invalidQuestions: [], rawResponse: "" };
+      let replyError = null;
 
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
-        const result = await callCloudModel(cloudModelProvider, apiKey, modelName, prompt, temperature, imagesData, cacheOpts);
+        if (attempt > 1 && isStopped()) break;   // the run has ended: don't send (or pay for) more attempts
+        let result;
+        try {
+          result = await callCloudModel(cloudModelProvider, apiKey, modelName, prompt, temperature, imagesData, cacheOpts);
+        } catch (error) {
+          if (!error.insideReply || error.isRateLimit) throw error;
+          replyError = error;   // often passes by itself: try again, like any attempt without an answer
+          continue;
+        }
         const rawResponse = result.text;
         const reasoningSent = result.reasoningSent || "";
         const { answers, validation, invalidQuestions } = parseCloudAnswers(rawResponse, questionNumbers);
@@ -7130,8 +7172,48 @@ Important rules:
         last = { answers, validation, invalidQuestions, rawResponse, reasoningSent };
       }
 
+      if (replyError && !String(last.rawResponse).trim()) throw replyError;
       return { ...last, retryCount: maxRetries };
     }
+
+    // A cloud run stops by itself after this many respondents in a row with no answer at all: no text from the
+    // model, or an error instead of an answer. Text that isn't in the answer format is an answer ("invalid").
+    const NO_ANSWER_STREAK_LIMIT = 10;
+
+    // OpenRouter's refusal when the free requests of the day are used up (waiting can't help until midnight UTC).
+    // A per-minute limit or a busy model carries a different label and is waited out as usual.
+    function isDailyFreeLimit(message) {
+      return /openrouter_free_tier_daily|free-models-per-day/.test(String(message));
+    }
+
+    function freeLimitResetText() {
+      const now = new Date();
+      const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+      return `The free requests start again at ${reset.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} your time (midnight UTC).`;
+    }
+
+    // Ends the run the way the Stop button does: finished responses are kept and downloaded
+    function stopCloudRunBySystem(stopState, reason, message, error = "") {
+      if (!stopState || stopState.requested) return;
+      Object.assign(stopState, { requested: true, reason, message, error });
+      _log(`=== RUN STOPPED BY SEDG: ${reason} ===`);
+      stopState.press?.();
+    }
+
+    function countCloudAnswer(row, modelName) {
+      const stopState = row._stopState;
+      if (!stopState || stopState.requested) return;
+      if (row.validation !== "error") { stopState.noAnswerStreak = 0; stopState.onlyEmpty = true; return; }
+      const empty = row.raw_response === NO_TEXT_FROM_MODEL;
+      stopState.noAnswerStreak = (stopState.noAnswerStreak || 0) + 1;
+      stopState.onlyEmpty = stopState.onlyEmpty !== false && empty;
+      if (stopState.noAnswerStreak < NO_ANSWER_STREAK_LIMIT) return;
+      stopCloudRunBySystem(stopState, "no_answer", `${modelName} gave no answer for ${NO_ANSWER_STREAK_LIMIT} respondents in a row, so the run was stopped to save time. `
+        + (stopState.onlyEmpty ? "The model returned no text at all. Try another model, or a lower reasoning effort if the model has one." : "The latest error is below."),
+        empty ? `${modelName}: ${NO_TEXT_FROM_MODEL} for ${NO_ANSWER_STREAK_LIMIT} respondents in a row` : row.raw_response);
+    }
+
+    const NO_TEXT_FROM_MODEL = "(no text from the model)";   // same wording as the OLSEDG Helper
 
     async function processCloudRow(row, cloudModelProvider, apiKey, modelName, temperature, questionNumbers, imagesData = {}, cacheCtx = null) {
       const startTime = Date.now();
@@ -7141,18 +7223,22 @@ Important rules:
 
       let rateLimited = false;
       try {
-        const result = await getValidCloudResponse(cloudModelProvider, apiKey, modelName, row.prompt, temperature, embeddedQuestionNumbers, imagesData, 5, cacheOpts);
+        const result = await getValidCloudResponse(cloudModelProvider, apiKey, modelName, row.prompt, temperature, embeddedQuestionNumbers, imagesData, 5, cacheOpts, () => !!row._stopState?.requested);
 
         row.validation = result.validation;
         row.invalid_questions = result.invalidQuestions.join(",");
         row.retry_count = String(result.retryCount);
         row.raw_response = String(result.rawResponse).replace(/\n/g, " | ");
+        if (!String(result.rawResponse).trim()) {
+          row.validation = "error";
+          row.raw_response = NO_TEXT_FROM_MODEL;
+        }
         row.reasoning_effort = reasoningColumnText(result.reasoningSent);
 
         for (const q of questionNumbers) {
           row[`Q${q}`] = result.answers[`Q${q}`] ?? "";
         }
-        if (!row._stopState?.requested) noteProviderRecovered();
+        if (!row._stopState?.requested && row.validation !== "error") noteProviderRecovered();
       } catch (error) {
         if (error.isRateLimit) {
           rateLimited = true;
@@ -7173,6 +7259,12 @@ Important rules:
       }
       // Keep a copy in this browser so a closed tab doesn't lose it (never blocks or breaks the run)
       if (_activeRunSaver && !row._stopState?.requested) _activeRunSaver(row);
+      if (!rateLimited) {
+        countCloudAnswer(row, modelName);
+      } else if (isDailyFreeLimit(row.raw_response)) {
+        stopCloudRunBySystem(row._stopState, "daily_limit", `Your free OpenRouter requests for today are used up, so the run was stopped. ${freeLimitResetText()} `
+          + `You can also add credit to OpenRouter (10 credits raise the limit from 50 to 1,000 free requests a day) or use the paid version of the model.`);
+      }
       return rateLimited;
     }
 
@@ -7964,6 +8056,7 @@ Important rules:
 
       const totalSamples = rows.length;
       const pacedFreeModel = isPacedFreeModel(cloudModelProvider, modelName);
+      if (pacedFreeModel && !(await confirmFreeRequestsLeft(apiKey, totalSamples))) return;
       const initial = pacedFreeModel ? FREE_MODEL_CONCURRENCY.initial : (CLOUD_PROVIDER_CONCURRENCY[cloudModelProvider] || 5);
       const max     = pacedFreeModel ? FREE_MODEL_CONCURRENCY.max : (CLOUD_PROVIDER_MAX_CONCURRENCY[cloudModelProvider] || 10);
       const paceNote = pacedFreeModel
@@ -8026,6 +8119,7 @@ Important rules:
       for (const row of rows) Object.defineProperty(row, "_stopState", { value: stopState, enumerable: false, configurable: true });
       let stopPressed;
       const stopRequested = new Promise(resolve => { stopPressed = resolve; });
+      stopState.press = stopPressed;   // used when SEDG itself ends the run
       _cloudStopHandle = { stopState, stopPressed };
 
       let stoppedByUser = false;
@@ -8072,7 +8166,8 @@ Important rules:
         _cloudRunActive = false;
         await runSave.finish("stopped");
         const finished = rows.filter(row => row.validation && row.validation !== "rate_limited").map(row => ({ ...row }));
-        _log(`=== GENERATION STOPPED BY USER — ${finished.length} of ${totalSamples} responses finished ===`);
+        const answered = finished.filter(row => row.validation !== "error").length;
+        _log(`=== GENERATION STOPPED BY ${stopState.reason ? `SEDG (${stopState.reason})` : "USER"} — ${finished.length} of ${totalSamples} responses finished ===`);
         cloudGenerationRows = finished;
         cloudGenerationTimestamp = formatTimestampForFilename();
         cloudGenerationReasoning = reasoningEffortSummary();
@@ -8086,9 +8181,13 @@ Important rules:
         }
         previewArea.innerHTML = `
           <div class="preview-box is-warn">
-            <div class="preview-title">Generation Stopped</div>
-            <p>You stopped the run. <strong>${finished.length} of ${totalSamples}</strong> responses had finished${finished.length ? " and are downloaded below" : ""}.
-              Requests that were already on their way are not included.</p>
+            <div class="preview-title">${{ no_answer: "Generation Stopped: no answers are coming back", daily_limit: "Generation Stopped: today's free OpenRouter requests are used up" }[stopState.reason] || "Generation Stopped"}</div>
+            ${stopState.reason ? `<p>${escapeHTML(stopState.message)}</p>` : ""}
+            ${stopState.error ? renderErrorHelp(stopState.error) : ""}
+            ${stopState.reason
+              ? `<p><strong>${answered} of ${totalSamples}</strong> respondents answered before the run stopped.${finished.length ? ` The file is downloaded below${finished.length > answered ? `; it also lists the ${finished.length - answered} without an answer, marked "error"` : ""}.` : ""}</p>`
+              : `<p>You stopped the run. <strong>${finished.length} of ${totalSamples}</strong> responses had finished${finished.length ? " and are downloaded below" : ""}.
+              Requests that were already on their way are not included.</p>`}
             <p id="cloudDownloadStatus" class="status-line" role="status"></p>
             ${finished.length ? `<button type="button" class="btn-primary" onclick="downloadCloudGenerationResults()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download Responses</button>` : ""}
           </div>
@@ -8570,6 +8669,10 @@ COMMON ERRORS AND FIXES
   Free OpenRouter models (":free") are paced at one request every 3 seconds (OpenRouter allows 20 a minute). A 429 with
   "limit_source":"upstream_provider_shared_pool" means the free provider's capacity, shared by all OpenRouter users,
   is busy: waiting helps; a paid version of the model avoids it.
+- A cloud run stops by itself when 10 respondents in a row get no answer at all (no text from the model, or an error),
+  and, for free OpenRouter models, when the day's free requests are used up (50 a day, or 1,000 after buying 10 credits;
+  they start again at midnight UTC). Finished responses are downloaded. Text that isn't in the answer format does not
+  count: those rows are "invalid" and the run goes on. "(no text from the model)" in raw_response = an empty answer.
 - "Failed to fetch" (cloud): network/VPN/ad-blocker blocking the provider, or browser extensions; try another browser.
 - HTTP 400 "... cannot be used with the chat/completions endpoint" (OpenRouter): the model doesn't write text (e.g. a
   "decisions", image, speech or embeddings model), so it can't answer surveys; pick a text model.
