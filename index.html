@@ -1456,6 +1456,7 @@
           <div id="modelChoiceOtherHint" class="model-capability-info" hidden>Tip: names from <a href="https://ollama.com/library" target="_blank" rel="noopener">ollama.com/library</a> (e.g. llama3.2:1b) run most reliably. Hugging Face models (hf.co/…) may not work with every Ollama version.</div>
           <div id="localModelsNote" class="model-capability-info"></div>
           <div id="modelChoiceCapability" class="model-capability-info"></div>
+          <div id="localMemoryNote" class="model-capability-info warn" role="status"></div>
           <div id="localInstallPrompt" class="model-capability-info" hidden>
             <span id="localInstallText"></span>
             <div class="helper-buttons inline-actions"><button type="button" onclick="openInstallInHelper()">Install in OLSEDG Helper</button></div>
@@ -2450,6 +2451,8 @@ Important rules:
       const isLocal = document.querySelector('input[name="llmProviderType"]:checked')?.value === "local";
       const model = getLocalModelName();
       const seq = ++_localThinkingSeq;
+      const memoryNote = document.getElementById("localMemoryNote");
+      memoryNote.textContent = "";
       updateLocalInstallPrompt();
       if (!isLocal || !model) { section.hidden = true; return; }
       let info = null;
@@ -2459,6 +2462,7 @@ Important rules:
       } catch (_) { /* helper not running, or an older helper without this check */ }
       if (seq !== _localThinkingSeq) return;
       if (info?.installed && info.inputs?.length) _localModelInputs[model] = info.inputs;
+      memoryNote.textContent = localMemoryProblem(model, info);
       updateModelCapabilityDisplay("modelChoice");
       updateLocalInstallPrompt();
       if (!info?.success || !info.installed) { section.hidden = true; return; }
@@ -2476,6 +2480,22 @@ Important rules:
         : "Off answers directly, which is usually much faster.";
       section.hidden = false;
       updateInputEstimate();
+    }
+
+    // Installed model that is too big for this computer's memory (the helper compares them); "" when it fits or isn't known
+    function localMemoryProblem(model, info) {
+      if (!info?.installed || info.fits_memory !== false) return "";
+      return `${model} is ${info.size_gb} GB and this computer has ${info.memory_gb} GB of memory. It may be very slow or not answer at all. A smaller model is a better choice.`;
+    }
+
+    // Asked again right before a run, so nobody waits a long time to find out. True = go ahead.
+    async function confirmLocalModelFits(model) {
+      let problem = "";
+      try {
+        const response = await fetch(`http://localhost:8000/model-info/${encodeURIComponent(model)}`, { signal: AbortSignal.timeout(5000) });
+        if (response.ok) problem = localMemoryProblem(model, await response.json());
+      } catch (_) { /* helper not running: the run itself reports that */ }
+      return !problem || confirm(`${problem}\n\nRun it anyway?`);
     }
 
     // Value sent to the helper as "think": true / false / a level, or null when there is no setting
@@ -6058,6 +6078,8 @@ Important rules:
         return;
       }
 
+      if (!(await confirmLocalModelFits(localModelName))) return;
+
       updateTotalSamples();
 
       const previewArea = document.getElementById("previewArea");
@@ -6287,6 +6309,7 @@ Important rules:
     async function pollGenerationProgress(jobId) {
       _activeJobId = jobId;
       const previewArea = document.getElementById("previewArea");
+      const waitingSince = Date.now();
 
       const interval = setInterval(async () => {
         try {
@@ -6314,7 +6337,10 @@ Important rules:
                 ? ` · ~${Math.round(sec)}s remaining`
                 : ` · ~${Math.round(sec / 60)} min remaining`;
             } else if (completed === 0) {
-              timeStr = " · Estimating time…";
+              const waited = Math.round((Date.now() - waitingSince) / 1000);
+              const waitedText = waited < 60 ? `${waited}s` : `${Math.floor(waited / 60)} min ${waited % 60}s`;
+              timeStr = ` · Loading the model and waiting for the first answer… ${waitedText}`
+                + (waited >= 180 ? ". This is slow: the model may be too large for this computer. The run stops by itself if an answer takes more than 15 minutes." : "");
             }
             progressText.innerHTML =
               `${completed} of ${total} respondents completed (${percent}%)${timeStr}` +
@@ -6327,8 +6353,10 @@ Important rules:
 
             const isComplete = data.status === "complete";
             const noOutput = data.stop_reason === "no_output";   // the model returned no text at all
+            const tooSlow = data.stop_reason === "too_slow";     // one answer took more than 15 minutes
             const title = isComplete ? "Generation Complete"
-              : noOutput ? "Generation Stopped: the model is not generating responses" : "Generation Stopped";
+              : noOutput ? "Generation Stopped: the model is not generating responses"
+              : tooSlow ? "Generation Stopped: the model is too slow on this computer" : "Generation Stopped";
             const color = isComplete ? "#067647" : "#b54708";
             const msg   = isComplete ? `All ${data.total} responses generated.` : escapeHTML(data.message);
 
@@ -6336,7 +6364,7 @@ Important rules:
               <div class="preview-box ${isComplete ? "is-success" : "is-warn"}">
                 <div class="preview-title">${title}</div>
                 <p>${msg}</p>
-                ${noOutput ? renderErrorHelp(data.message) : ""}
+                ${noOutput || tooSlow ? renderErrorHelp(data.message) : ""}
                 <p id="dlStatusMsg" class="status-line" style="color:${color};">
                   ✓ Your response file has been saved to your <strong>Downloads</strong> folder and is also downloading now.
                 </p>

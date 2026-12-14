@@ -246,7 +246,8 @@ def ollama_model_info(model_name):
         match = next((m for m in tags if model_name_matches(model_name, m.get("name", ""))), None)
         if not match:
             return info
-        info.update(installed=True, name=match["name"], digest=match.get("digest", ""))
+        info.update(installed=True, name=match["name"], digest=match.get("digest", ""),
+                    **model_memory_check(match.get("size")))
         show = requests.post(f"{OLLAMA_URL}/api/show", json={"model": match["name"]}, timeout=10).json()
         details = show.get("details") or {}
         info.update(
@@ -684,6 +685,63 @@ def ollama_error_message(model_name, prefix, status_code, text):
     return raw
 
 
+OLLAMA_TIMEOUT_SECONDS = 900   # longest wait for one answer (loading the model counts towards the first one)
+
+
+class ModelTooSlow(RuntimeError):
+    """Ollama gave no answer within OLLAMA_TIMEOUT_SECONDS."""
+
+
+def ollama_post(path, body):
+    try:
+        return requests.post(f"{OLLAMA_URL}{path}", json=body, timeout=OLLAMA_TIMEOUT_SECONDS)
+    except requests.exceptions.ReadTimeout as ex:
+        raise ModelTooSlow() from ex
+
+
+def computer_memory_gb():
+    """(RAM, NVIDIA graphics memory) in GB; 0 where it can't be read."""
+    ram = vram = 0.0
+    try:
+        if sys.platform.startswith("win"):
+            import ctypes
+            class MemoryStatus(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + \
+                           [(n, ctypes.c_ulonglong) for n in ("total", "avail", "total_page", "avail_page",
+                                                              "total_virtual", "avail_virtual", "avail_extended")]
+            status = MemoryStatus()
+            status.length = ctypes.sizeof(status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                ram = status.total / 1024**3
+        else:
+            ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024**3
+    except Exception:
+        pass
+    try:
+        if sys.platform != "darwin":
+            out = subprocess.run(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+                                 capture_output=True, text=True, timeout=5,
+                                 **({"creationflags": 0x08000000} if sys.platform.startswith("win") else {})).stdout
+            vram = sum(float(line) for line in out.split() if line.strip().isdigit()) / 1024
+    except Exception:
+        pass
+    return ram, vram
+
+
+_COMPUTER_MEMORY = []   # read once: it doesn't change while the helper runs
+
+
+def model_memory_check(size_bytes):
+    """Whether a model of this size fits comfortably: in 3/4 of the RAM (the rest is for the system and
+    other apps; a Mac also gives its graphics only about that much) or in the NVIDIA graphics memory."""
+    if not _COMPUTER_MEMORY:
+        _COMPUTER_MEMORY.append(computer_memory_gb())
+    ram, vram = _COMPUTER_MEMORY[0]
+    size = (size_bytes or 0) / 1024**3
+    return {"size_gb": round((size_bytes or 0) / 1e9, 1), "memory_gb": round(ram),
+            "fits_memory": size <= max(ram * 0.75, vram) if size and ram else None}
+
+
 def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx=None, think=None, with_thinking=False):
     num_ctx = num_ctx or estimate_num_ctx(prompt)
 
@@ -708,7 +766,7 @@ def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx
         }
         if think is not None:
             body["think"] = think
-        response = requests.post(f"{OLLAMA_URL}/api/chat", json=body, timeout=900)
+        response = ollama_post("/api/chat", body)
         if not response.ok:
             raise RuntimeError(ollama_error_message(model_name, "Ollama vision error", response.status_code, response.text))
         message = response.json().get("message", {})
@@ -717,7 +775,7 @@ def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx
         body = {"model": model_name, "prompt": prompt, "stream": False, "options": options}
         if think is not None:
             body["think"] = think
-        response = requests.post(f"{OLLAMA_URL}/api/generate", json=body, timeout=900)
+        response = ollama_post("/api/generate", body)
         if not response.ok:
             raise RuntimeError(ollama_error_message(model_name, "Ollama /api/generate error", response.status_code, response.text))
         result = response.json()
@@ -1282,7 +1340,21 @@ def run_generation_job(job_id: str, data: GenerateRequest):
             for i, (r, future) in enumerate(zip(respondents, futures)):
                 if JOBS.get(job_id, {}).get("stop_requested"):
                     _stop_now(i); return
-                outcome = future.result()
+                try:
+                    outcome = future.result()
+                except ModelTooSlow:
+                    tip = "Choose a smaller model" + (", or set Reasoning (thinking) to Off."
+                                                      if model_info.get("thinking") and think_sent is not False else ".")
+                    message = (f"{data.model_name} took more than {OLLAMA_TIMEOUT_SECONDS // 60} minutes to answer "
+                               f"respondent {r['respondent_id']}, so the run was stopped. It is probably too large or "
+                               f"too slow for this computer. {tip}")
+                    if i == 0:   # nothing to save
+                        csv_path.unlink(missing_ok=True)
+                        update_job(job_id, status="error", message=message)
+                    else:
+                        _stop_now(i, f"{message} The {i} finished respondent{'s are' if i != 1 else ' is'} in the file.",
+                                  reason="too_slow")
+                    return
                 if outcome is None:   # stop was requested before this respondent started
                     _stop_now(i); return
                 (answers, validation, invalid_questions, retry_count, raw_response, raw_thinking), seconds_taken = outcome
