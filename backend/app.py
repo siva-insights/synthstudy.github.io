@@ -9,6 +9,9 @@ import random
 import shutil
 import subprocess
 import requests
+import http.client
+import socket
+from urllib.parse import urlsplit
 import hashlib
 import pandas as pd
 from datasets import load_dataset
@@ -19,12 +22,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from pathlib import Path
 from datetime import datetime
-from threading import Thread, Lock
+from threading import Thread, Lock, Event, local
 import uvicorn
 import json
 import time
 import functools
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait as wait_for_futures
 from typing import Literal, Optional, Union
 
 # Constants
@@ -685,18 +688,61 @@ def ollama_error_message(model_name, prefix, status_code, text):
     return raw
 
 
-OLLAMA_TIMEOUT_SECONDS = 900   # longest wait for one answer (loading the model counts towards the first one)
+class JobStopped(Exception):
+    """The run was stopped while this request was waiting for Ollama."""
 
 
-class ModelTooSlow(RuntimeError):
-    """Ollama gave no answer within OLLAMA_TIMEOUT_SECONDS."""
+class OllamaReply:
+    def __init__(self, status_code, text):
+        self.status_code, self.text, self.ok = status_code, text, 200 <= status_code < 300
+
+    def json(self):
+        return json.loads(self.text)
+
+
+class RunRequests:
+    """The requests a run is waiting on. cancel() ends them at once; Ollama then stops working on them too."""
+    def __init__(self):
+        self.lock, self.connections, self.cancelled = Lock(), set(), False
+
+    def cancel(self):
+        with self.lock:
+            self.cancelled = True
+            for connection in self.connections:
+                try:
+                    if connection.sock:
+                        connection.sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+
+_WORKER = local()   # .requests: the RunRequests of the run this worker thread belongs to
 
 
 def ollama_post(path, body):
+    """Ask Ollama and wait as long as it takes: how long to wait is the user's choice (Stop ends the wait)."""
+    run = getattr(_WORKER, "requests", None) or RunRequests()
+    url = urlsplit(OLLAMA_URL)
+    connection = http.client.HTTPConnection(url.hostname, url.port, timeout=10)   # 10 seconds to connect only
     try:
-        return requests.post(f"{OLLAMA_URL}{path}", json=body, timeout=OLLAMA_TIMEOUT_SECONDS)
-    except requests.exceptions.ReadTimeout as ex:
-        raise ModelTooSlow() from ex
+        connection.connect()
+        connection.sock.settimeout(None)
+        with run.lock:
+            if run.cancelled:
+                raise JobStopped()
+            run.connections.add(connection)
+        connection.request("POST", path, json.dumps(body), {"Content-Type": "application/json"})
+        response = connection.getresponse()
+        return OllamaReply(response.status, response.read().decode("utf-8", "replace"))
+    except (OSError, http.client.HTTPException) as ex:
+        if run.cancelled:
+            raise JobStopped() from ex
+        raise RuntimeError("Ollama stopped responding. It may have been closed or have crashed. Open Ollama and "
+                           f"try again. Details: {type(ex).__name__}: {ex}") from ex
+    finally:
+        with run.lock:
+            run.connections.discard(connection)
+        connection.close()
 
 
 def computer_memory_gb():
@@ -1236,7 +1282,12 @@ def run_generation_job(job_id: str, data: GenerateRequest):
             }
 
         def _stop_now(done, message=None, reason="user"):
-            message = message or f"Generation stopped after {done} respondents."
+            message = message or f"Generation stopped after {done} respondent{'' if done == 1 else 's'}."
+            if done == 0:   # nothing to save
+                csv_path.unlink(missing_ok=True)
+                update_job(job_id, status="stopped", stop_reason=reason,
+                           message="Generation stopped before any respondent was finished, so there is no file.")
+                return
             if csv_path.exists():
                 _xp = DOWNLOADS_DIR / xlsx_filename
                 _write_xlsx_with_manifest(csv_path, _xp, _manifest())
@@ -1311,9 +1362,16 @@ def run_generation_job(job_id: str, data: GenerateRequest):
         # invalid answer: keep the first answer and move on.
         max_retries = 1 if float(data.temperature) == 0 else 5
 
+        run_requests = RunRequests()
+        halt = Event()   # an error ended the run: waiting respondents are not started
+
+        def _stopped():
+            return bool(JOBS.get(job_id, {}).get("stop_requested"))
+
         def _respond(r):
-            if JOBS.get(job_id, {}).get("stop_requested"):
+            if _stopped() or halt.is_set():
                 return None
+            _WORKER.requests = run_requests
             start_time = time.time()
             result = get_valid_response_with_retries(
                 data.model_name,
@@ -1336,27 +1394,25 @@ def run_generation_job(job_id: str, data: GenerateRequest):
         try:
             futures = [executor.submit(_respond, r) for r in respondents]
             last_done_time = job_start_time
+            completed, failure = 0, None
 
-            for i, (r, future) in enumerate(zip(respondents, futures)):
-                if JOBS.get(job_id, {}).get("stop_requested"):
-                    _stop_now(i); return
-                try:
-                    outcome = future.result()
-                except ModelTooSlow:
-                    tip = "Choose a smaller model" + (", or set Reasoning (thinking) to Off."
-                                                      if model_info.get("thinking") and think_sent is not False else ".")
-                    message = (f"{data.model_name} took more than {OLLAMA_TIMEOUT_SECONDS // 60} minutes to answer "
-                               f"respondent {r['respondent_id']}, so the run was stopped. It is probably too large or "
-                               f"too slow for this computer. {tip}")
-                    if i == 0:   # nothing to save
-                        csv_path.unlink(missing_ok=True)
-                        update_job(job_id, status="error", message=message)
-                    else:
-                        _stop_now(i, f"{message} The {i} finished respondent{'s are' if i != 1 else ' is'} in the file.",
-                                  reason="too_slow")
-                    return
-                if outcome is None:   # stop was requested before this respondent started
-                    _stop_now(i); return
+            for r, future in zip(respondents, futures):
+                # No time limit: wait until this respondent is done, or until Stop or an error ends the run.
+                # Then every respondent that did finish (also ones after a slow one) is still saved.
+                while not future.done() and not _stopped() and failure is None:
+                    wait_for_futures([future], timeout=0.3)
+                if _stopped() or failure is not None:
+                    run_requests.cancel()
+                if not future.done():
+                    continue
+                if future.exception() is not None:
+                    if failure is None and not _stopped():
+                        failure = future.exception()
+                        halt.set()
+                    continue
+                outcome = future.result()
+                if outcome is None:   # the run ended before this respondent started
+                    continue
                 (answers, validation, invalid_questions, retry_count, raw_response, raw_thinking), seconds_taken = outcome
 
                 respondent_id = r["respondent_id"]
@@ -1376,7 +1432,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 })
                 last_done_time = now
 
-                if i == 0:
+                if completed == 0:
                     notice = ollama_cpu_notice(data.model_name)
                     if notice:
                         update_job(job_id, speed_notice=notice)
@@ -1442,13 +1498,15 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                     index=False
                 )
 
+                completed += 1
                 if empty["streak"] >= EMPTY_STREAK_LIMIT:
-                    _stop_now(i + 1, _no_output_message(empty["streak"], respondent_id - empty["streak"] + 1,
+                    run_requests.cancel()
+                    halt.set()
+                    _stop_now(completed, _no_output_message(empty["streak"], respondent_id - empty["streak"] + 1,
                                                         respondent_id) + " The run was stopped to save time.",
                               reason="no_output")
                     return
 
-                completed = i + 1
                 pending = total_needed - completed
                 percent = round((completed / total_needed) * 100, 1)
 
@@ -1469,6 +1527,17 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                     estimated_total_seconds=round(estimated_total_seconds, 1),
                     message=f"{completed}/{total_needed} respondents completed. {pending} remaining."
                 )
+
+            if failure is not None and completed == 0:
+                csv_path.unlink(missing_ok=True)
+                raise failure
+            if failure is not None:
+                _stop_now(completed, f"{failure} The {completed} finished respondent"
+                                     f"{' is' if completed == 1 else 's are'} in the file.", reason="error")
+                return
+            if completed < total_needed:
+                _stop_now(completed)
+                return
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
 

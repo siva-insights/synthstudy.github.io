@@ -6309,7 +6309,7 @@ Important rules:
     async function pollGenerationProgress(jobId) {
       _activeJobId = jobId;
       const previewArea = document.getElementById("previewArea");
-      const waitingSince = Date.now();
+      let waitingSince = Date.now(), lastCompleted = 0;   // how long the current answer has taken
 
       const interval = setInterval(async () => {
         try {
@@ -6330,6 +6330,9 @@ Important rules:
 
           if (progressText) {
             // Build estimated-time string from running average returned by backend
+            if (completed !== lastCompleted) { lastCompleted = completed; waitingSince = Date.now(); }
+            const waited = Math.round((Date.now() - waitingSince) / 1000);
+            const waitedText = waited < 60 ? `${waited}s` : `${Math.floor(waited / 60)} min ${waited % 60}s`;
             let timeStr = "";
             if (completed > 0 && data.estimated_remaining_seconds != null) {
               const sec = data.estimated_remaining_seconds;
@@ -6337,10 +6340,10 @@ Important rules:
                 ? ` · ~${Math.round(sec)}s remaining`
                 : ` · ~${Math.round(sec / 60)} min remaining`;
             } else if (completed === 0) {
-              const waited = Math.round((Date.now() - waitingSince) / 1000);
-              const waitedText = waited < 60 ? `${waited}s` : `${Math.floor(waited / 60)} min ${waited % 60}s`;
-              timeStr = ` · Loading the model and waiting for the first answer… ${waitedText}`
-                + (waited >= 180 ? ". This is slow: the model may be too large for this computer. The run stops by itself if an answer takes more than 15 minutes." : "");
+              timeStr = ` · Loading the model and waiting for the first answer… ${waitedText}`;
+            }
+            if (waited >= 180) {
+              timeStr += `. This answer is taking a long time${completed ? ` (${waitedText} so far)` : ""}. The model may be too large for this computer. You can keep waiting or press Stop.`;
             }
             progressText.innerHTML =
               `${completed} of ${total} respondents completed (${percent}%)${timeStr}` +
@@ -6353,7 +6356,9 @@ Important rules:
 
             const isComplete = data.status === "complete";
             const noOutput = data.stop_reason === "no_output";   // the model returned no text at all
-            const tooSlow = data.stop_reason === "too_slow";     // one answer took more than 15 minutes
+            const tooSlow = data.stop_reason === "too_slow";     // only older helpers: they had a 15-minute limit
+            const failed = data.stop_reason === "error";         // Ollama failed part-way; finished answers were saved
+            const noFile = !isComplete && completed === 0;       // stopped before anyone finished: nothing to download
             const title = isComplete ? "Generation Complete"
               : noOutput ? "Generation Stopped: the model is not generating responses"
               : tooSlow ? "Generation Stopped: the model is too slow on this computer" : "Generation Stopped";
@@ -6364,12 +6369,13 @@ Important rules:
               <div class="preview-box ${isComplete ? "is-success" : "is-warn"}">
                 <div class="preview-title">${title}</div>
                 <p>${msg}</p>
-                ${noOutput || tooSlow ? renderErrorHelp(data.message) : ""}
-                <p id="dlStatusMsg" class="status-line" style="color:${color};">
+                ${noOutput || tooSlow || failed ? renderErrorHelp(data.message) : ""}
+                ${noFile ? "" : `<p id="dlStatusMsg" class="status-line" style="color:${color};">
                   ✓ Your response file has been saved to your <strong>Downloads</strong> folder and is also downloading now.
-                </p>
+                </p>`}
               </div>
             `;
+            if (noFile) return;
 
             // Fetch the file as a blob and trigger a real browser download
             try {
