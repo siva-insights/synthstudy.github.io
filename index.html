@@ -5141,6 +5141,7 @@ Important rules:
     }
 
     function getPreviewOutputColumns(questionNumbers) {
+      const isLocal = document.querySelector('input[name="llmProviderType"]:checked')?.value === "local";
       return [
         "respondent_id",
         "study_name",
@@ -5159,6 +5160,9 @@ Important rules:
         "prompt",
         "prompt_words",
         "num_ctx_used",
+        "input_status",
+        "input_tokens",
+        ...(isLocal ? [] : ["answer_status"]),   // cloud runs only: the OLSEDG Helper's file has no such column
         "raw_response",
         ...questionNumbers.map((q) => `Q${q}`)
       ];
@@ -5191,6 +5195,9 @@ Important rules:
         prompt: prompt,
         prompt_words: String(countWords(prompt)),
         num_ctx_used: "",
+        input_status: "",
+        input_tokens: "",
+        answer_status: "",
         raw_response: ""
       };
 
@@ -6993,6 +7000,40 @@ Important rules:
     }
     // ────────────────────────────────────────────────────────────────────────
 
+    // What the provider reports about a reply: how many input tokens the model read, and why its answer ended
+    function tokenCount(...parts) {
+      const total = parts.reduce((sum, n) => sum + (Number(n) || 0), 0);
+      return total > 0 ? total : null;   // null = not reported
+    }
+
+    // input_status column, same wording as the OLSEDG Helper. A word is at least one token, so fewer tokens than words
+    // means that part of the prompt was dropped.
+    function inputStatusText(inputTokens, prompt) {
+      if (inputTokens == null) return "Not reported by the provider";
+      return inputTokens < countWords(prompt) ? "Cut off: the model read only part of the input" : "Complete";
+    }
+
+    // answer_status column, from the provider's own reason for ending the answer
+    function answerStatusText(endReason, text) {
+      const reason = String(endReason || "").toLowerCase();
+      const empty = !String(text || "").trim();
+      if (reason === "length" || reason === "max_tokens") {
+        return empty ? "No answer: the length limit was used up before an answer was written (thinking counts too)"
+                     : "Cut off: the answer reached the length limit";
+      }
+      if (reason === "model_context_window_exceeded") {
+        return empty ? "No answer: the model's context window was full" : "Cut off: the model's context window was full";
+      }
+      if (["stop", "end_turn", "stop_sequence"].includes(reason)) return empty ? "No answer: the model returned no text" : "Complete";
+      if (reason) return `${empty ? "No answer" : "Cut off"}: ended by the provider (${reason})`;   // e.g. content_filter, safety, refusal, error
+      return empty ? "No answer: the model returned no text" : "Not reported by the provider";
+    }
+
+    // The provider refused the request because the input doesn't fit in the model's context window
+    function isInputTooLong(error) {
+      return !error.isRateLimit && /context_length_exceeded|prompt is too long|maximum context length|exceeds? (?:the |the model's )?(?:available |maximum )?context|input token count[^.]{0,40}exceeds/i.test(String(error.message || error));
+    }
+
     // API call functions — OpenAI: chat completions with optional image support
     async function callOpenAiChat(apiKey, modelName, contentParts, temperature, effort = "") {
       const hasImages = contentParts.some(p => p.type === "image");
@@ -7031,7 +7072,12 @@ Important rules:
       }
 
       const data = await response.json();
-      return { text: data.choices?.[0]?.message?.content || "", reasoningSent: describeReasoningField(reasoningField) };
+      return {
+        text: data.choices?.[0]?.message?.content || "",
+        reasoningSent: describeReasoningField(reasoningField),
+        inputTokens: tokenCount(data.usage?.prompt_tokens),
+        endReason: data.choices?.[0]?.finish_reason
+      };
     }
 
     // API call functions — Gemini: generateContent endpoint with inline image data
@@ -7068,7 +7114,9 @@ Important rules:
       return {
         // Skip thought parts (thinking models) and take the answer text
         text: (data.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join("") || "",
-        reasoningSent: describeReasoningField(reasoningField)
+        reasoningSent: describeReasoningField(reasoningField),
+        inputTokens: tokenCount(data.usageMetadata?.promptTokenCount),
+        endReason: data.candidates?.[0]?.finishReason || data.promptFeedback?.blockReason
       };
     }
 
@@ -7119,7 +7167,10 @@ Important rules:
       return {
         // Thinking models put thinking blocks before the answer, so take the text blocks only
         text: (data.content || []).filter(b => b.type === "text").map(b => b.text).join("") || "",
-        reasoningSent: describeReasoningField(reasoningField)
+        reasoningSent: describeReasoningField(reasoningField),
+        // Claude counts input served from or written to the prompt cache separately
+        inputTokens: tokenCount(data.usage?.input_tokens, data.usage?.cache_creation_input_tokens, data.usage?.cache_read_input_tokens),
+        endReason: data.stop_reason
       };
     }
 
@@ -7158,7 +7209,10 @@ Important rules:
       const body = {
         model: modelName,
         messages: [{ role: "user", content }],
-        temperature: temperature
+        temperature: temperature,
+        // For models of 8,192 tokens or less OpenRouter by default removes the middle of an input that is too long,
+        // without saying so. Off: such an input is refused with an error instead.
+        plugins: [{ id: "context-compression", enabled: false }]
       };
       // One session per condition keeps OpenRouter routing that condition to the same host, where its cache lives
       if (cacheOpts?.sessionId) body.session_id = cacheOpts.sessionId;
@@ -7199,7 +7253,12 @@ Important rules:
         if (err.status === 429) err.isRateLimit = true;
         throw err;
       }
-      return { text, reasoningSent: describeReasoningField(reasoningField) };
+      return {
+        text,
+        reasoningSent: describeReasoningField(reasoningField),
+        inputTokens: tokenCount(data.usage?.prompt_tokens),
+        endReason: replyError ? "error" : data.choices?.[0]?.finish_reason
+      };
     }
 
     // Generation orchestration — Cloud: provider dispatch, answer parsing, retry logic, batch runner
@@ -7238,7 +7297,7 @@ Important rules:
       try {
         return await send(effort);
       } catch (err) {
-        if (!effort || !REASONING_REJECT_STATUSES.has(err.status)) throw err;
+        if (!effort || !REASONING_REJECT_STATUSES.has(err.status) || isInputTooLong(err)) throw err;
         // The request was refused with an effort level set: retry once without it. Only if that succeeds
         // was the effort level the problem; otherwise the real error is thrown as usual.
         _log(`  [REASONING] HTTP ${err.status} with effort "${effort}" — retrying this request without an effort level`);
@@ -7301,19 +7360,20 @@ Important rules:
         try {
           result = await callCloudModel(cloudModelProvider, apiKey, modelName, prompt, temperature, imagesData, cacheOpts);
         } catch (error) {
-          if (!error.insideReply || error.isRateLimit) throw error;
+          if (!error.insideReply || error.isRateLimit || isInputTooLong(error)) throw error;
           replyError = error;   // often passes by itself: try again, like any attempt without an answer
           continue;
         }
         const rawResponse = result.text;
         const reasoningSent = result.reasoningSent || "";
+        const { inputTokens, endReason } = result;
         const { answers, validation, invalidQuestions } = parseCloudAnswers(rawResponse, questionNumbers);
 
         if (validation === "valid") {
-          return { answers, validation, invalidQuestions, retryCount: attempt, rawResponse, reasoningSent };
+          return { answers, validation, invalidQuestions, retryCount: attempt, rawResponse, reasoningSent, inputTokens, endReason };
         }
 
-        last = { answers, validation, invalidQuestions, rawResponse, reasoningSent };
+        last = { answers, validation, invalidQuestions, rawResponse, reasoningSent, inputTokens, endReason };
       }
 
       if (replyError && !String(last.rawResponse).trim()) throw replyError;
@@ -7365,7 +7425,7 @@ Important rules:
       const rowId = `R${row.respondent_id||"?"}/C${row.condition_code||"?"}`;
       const cacheOpts = buildRowCacheOpts(row, cacheCtx);
 
-      let rateLimited = false;
+      let rateLimited = false, tooLong = false;
       try {
         const result = await getValidCloudResponse(cloudModelProvider, apiKey, modelName, row.prompt, temperature, embeddedQuestionNumbers, imagesData, 5, cacheOpts, () => !!row._stopState?.requested);
 
@@ -7378,12 +7438,18 @@ Important rules:
           row.raw_response = NO_TEXT_FROM_MODEL;
         }
         row.reasoning_effort = reasoningColumnText(result.reasoningSent);
+        row.input_status = inputStatusText(result.inputTokens, row.prompt);
+        row.input_tokens = result.inputTokens ?? "";
+        row.answer_status = answerStatusText(result.endReason, result.rawResponse);
 
         for (const q of questionNumbers) {
           row[`Q${q}`] = result.answers[`Q${q}`] ?? "";
         }
         if (!row._stopState?.requested && row.validation !== "error") noteProviderRecovered();
       } catch (error) {
+        tooLong = isInputTooLong(error);
+        row.input_status = tooLong ? "Too long: refused by the provider" : "No reply (request failed)";
+        row.answer_status = "No answer: the request failed";
         if (error.isRateLimit) {
           rateLimited = true;
           row.validation = "rate_limited";
@@ -7396,14 +7462,17 @@ Important rules:
           row.raw_response = String(error.message || error);
           row.reasoning_effort = "no response (request failed)";
           _log(`[ROW] ${rowId} ERROR: [${error.name}] ${error.message} time=${((Date.now()-startTime)/1000).toFixed(1)}s`);
-          if (!row._stopState?.requested) showLiveProviderIssue(error.message || String(error), false);
+          if (!row._stopState?.requested && !tooLong) showLiveProviderIssue(error.message || String(error), false);
         }
       } finally {
         row.seconds_taken = ((Date.now() - startTime) / 1000).toFixed(3);
       }
       // Keep a copy in this browser so a closed tab doesn't lose it (never blocks or breaks the run)
       if (_activeRunSaver && !row._stopState?.requested) _activeRunSaver(row);
-      if (!rateLimited) {
+      if (tooLong) {
+        stopCloudRunBySystem(row._stopState, "input_too_long", `The input for respondent ${row.respondent_id} (condition ${row.condition_code}) is longer than ${modelName} can read, so the provider refused it and the run was stopped. `
+          + "Shorten the stimuli, personas or instructions, or choose a model with a larger context window. The provider's message is below.", row.raw_response);
+      } else if (!rateLimited) {
         countCloudAnswer(row, modelName);
       } else if (isDailyFreeLimit(row.raw_response)) {
         stopCloudRunBySystem(row._stopState, "daily_limit", `Your free OpenRouter requests for today are used up, so the run was stopped. ${freeLimitResetText()} `
@@ -7527,6 +7596,8 @@ Important rules:
         row.invalid_questions = "";
         row.raw_response = "Rate limit exceeded — exhausted all retry rounds";
         row.reasoning_effort = "no response (rate limit)";
+        row.input_status = "No reply (rate limit)";
+        row.answer_status = "No answer: rate limit";
         tick();
       }
 
@@ -8325,13 +8396,14 @@ Important rules:
         }
         previewArea.innerHTML = `
           <div class="preview-box is-warn">
-            <div class="preview-title">${{ no_answer: "Generation Stopped: no answers are coming back", daily_limit: "Generation Stopped: today's free OpenRouter requests are used up" }[stopState.reason] || "Generation Stopped"}</div>
+            <div class="preview-title">${{ no_answer: "Generation Stopped: no answers are coming back", daily_limit: "Generation Stopped: today's free OpenRouter requests are used up", input_too_long: "Generation Stopped: the input is too long for this model" }[stopState.reason] || "Generation Stopped"}</div>
             ${stopState.reason ? `<p>${escapeHTML(stopState.message)}</p>` : ""}
             ${stopState.error ? renderErrorHelp(stopState.error) : ""}
             ${stopState.reason
               ? `<p><strong>${answered} of ${totalSamples}</strong> respondents answered before the run stopped.${finished.length ? ` The file is downloaded below${finished.length > answered ? `; it also lists the ${finished.length - answered} without an answer, marked "error"` : ""}.` : ""}</p>`
               : `<p>You stopped the run. <strong>${finished.length} of ${totalSamples}</strong> responses had finished${finished.length ? " and are downloaded below" : ""}.
               Requests that were already on their way are not included.</p>`}
+            ${cutOffNoteHtml(finished)}
             <p id="cloudDownloadStatus" class="status-line" role="status"></p>
             ${finished.length ? `<button type="button" class="btn-primary" onclick="downloadCloudGenerationResults()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download Responses</button>` : ""}
           </div>
@@ -8386,6 +8458,7 @@ Important rules:
           <div class="preview-title">Generation Complete</div>
           <p><strong>Total responses generated:</strong> ${totalSamples}</p>
           ${reasoningNote}
+          ${cutOffNoteHtml(rows)}
           ${failedHtml}
           <p id="cloudDownloadStatus" class="status-line" role="status"></p>
           <button type="button" class="btn-primary" onclick="downloadCloudGenerationResults()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download Responses</button>
@@ -8399,6 +8472,14 @@ Important rules:
       if (downloaded) await deleteSavedRun(runSave.runId);
 
       renderAnalysisPanel();
+    }
+
+    // Shown when a cloud run ends, so cut-off text isn't only visible in the file
+    function cutOffNoteHtml(rows) {
+      const count = (column) => rows.filter(row => String(row[column] || "").startsWith("Cut off")).length;
+      const answers = count("answer_status"), inputs = count("input_status");
+      return (answers ? `<p class="meta-note is-warn"><strong>⚠ ${answers} of ${rows.length}</strong> answers were cut off before the model finished. The reason is in the answer_status column of the file.</p>` : "")
+        + (inputs ? `<p class="meta-note is-warn"><strong>⚠ ${inputs} of ${rows.length}</strong> inputs were read only in part. They are marked in the input_status column of the file.</p>` : "");
     }
 
     // Initialization / event wiring: escapeHTML, citation modal, helper health check, legacy model check
@@ -8792,6 +8873,10 @@ GENERATION (cloud)
   backs off for 30 seconds when the provider returns 429 (rate limit), then retries those rows.
 - Answers are parsed as Q1=3 etc.; invalid answers are retried up to 5 times. The output Excel file has one row per
   respondent with validation, invalid_questions, retry_count, raw_response and one column per question.
+- input_tokens = input tokens the model read (text, images and cached input); input_status = "Complete", "Cut off",
+  "Too long: refused by the provider" or not reported. answer_status = "Complete", or why the answer is cut off or
+  missing (length limit, context window full, content filter), as the provider reports it. A cut-off answer can still be
+  "valid" when every question was found in it, so check answer_status, especially for open text questions.
 - No persona: one request per condition runs first so the provider can cache the shared prompt (cheaper).
 - Each finished response is saved in the browser while a cloud run is going. Closing or reloading the tab asks for
   confirmation; if it is closed anyway, reopening SEDG shows "Saved responses from an unfinished run" with Download
@@ -8816,7 +8901,8 @@ COMMON ERRORS AND FIXES
 - A cloud run stops by itself when 10 respondents in a row get no answer at all (no text from the model, or an error),
   and, for free OpenRouter models, when the day's free requests are used up (50 a day, or 1,000 after buying 10 credits;
   they start again at midnight UTC). Finished responses are downloaded. Text that isn't in the answer format does not
-  count: those rows are "invalid" and the run goes on. "(no text from the model)" in raw_response = an empty answer.
+  count: those rows are "invalid" and the run goes on. It also stops at the first "input too long" refusal: shorten the
+  stimuli, personas or instructions, or pick a model with a larger context window. "(no text from the model)" in raw_response = an empty answer.
 - "Failed to fetch" (cloud): network/VPN/ad-blocker blocking the provider, or browser extensions; try another browser.
 - HTTP 400 "... cannot be used with the chat/completions endpoint" (OpenRouter): the model doesn't write text (e.g. a
   "decisions", image, speech or embeddings model), so it can't answer surveys; pick a text model.
