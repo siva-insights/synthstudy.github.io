@@ -7134,14 +7134,13 @@ Important rules:
 
       const body = {
         model: modelName,
-        max_tokens: 1024,
+        // Claude needs an upper limit for thinking + answer together; only tokens really written are billed
+        max_tokens: 16000,
         temperature: claudeTemperature,
         messages: [{ role: "user", content }]
       };
       const reasoningField = reasoningRequestField("anthropic-claude", modelName, effort);
       applyReasoningField(body, reasoningField);
-      // max_tokens is a hard cap on thinking + answer together, so leave room for the model to reason
-      if (reasoningField) body.max_tokens = 16000;
 
       const response = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
@@ -7831,7 +7830,38 @@ Important rules:
                 : `SEDG_${cloudGenerationRows.length}samples_${cloudGenerationTimestamp}`, setCloudDownloadStatus);
     }
 
-    // Writes the Excel file (CSV if Excel fails) with the provenance columns and the manifest sheet.
+    // "Variable Descriptions" sheet: what each column of the cloud output means (the question columns explain themselves).
+    // The OLSEDG Helper has its own list for local runs: VARIABLE_DESCRIPTIONS in backend/app.py.
+    const VARIABLE_DESCRIPTIONS = {
+      respondent_id: "Number of the synthetic respondent. Each row is one respondent in a separate conversation with the model.",
+      study_name: "Study name you entered.",
+      pid: "ID of the persona given to this respondent. no_persona_1, no_persona_2 etc. if no persona was used.",
+      persona_summary: "Persona text given to the model. Empty if no persona was used.",
+      condition_code: "Number of the experimental condition this respondent was assigned to.",
+      condition_name: "Name you gave the condition.",
+      condition_stimuli: "Stimuli text of the condition as you entered it. {Q1}, {Image1} etc. mark where questions and files were placed.",
+      model_name: "Model that wrote the answers.",
+      temperature: "Randomness setting sent to the model (0 = least random). Says so if the model does not use it.",
+      reasoning_effort: "Exact reasoning (thinking) setting sent to the model, or why none was sent.",
+      validation: "valid = every question has a usable answer. invalid = the model answered, but at least one answer is missing or outside the scale. error = no answer; the reason is in raw_response.",
+      invalid_questions: "Questions whose answer is missing or outside the scale. Empty when all are fine.",
+      retry_count: "How many times the model was asked in all. 1 = the first answer was used; 5 = the maximum. Each time is a separate paid request. Empty if the request failed.",
+      seconds_taken: "Seconds from sending the request to the final answer, including repeated tries.",
+      prompt: "Full text sent to the model for this respondent.",
+      prompt_words: "Number of words in the prompt.",
+      num_ctx_used: "Context window used by local models (OLSEDG). Always empty for cloud models.",
+      input_status: "Did the model read the whole input? Complete = yes. Cut off = only part of it. Too long = the provider refused it. Otherwise it says why this is not known.",
+      input_tokens: "Input tokens the model read (text, files and cached input), as reported by the provider. For one request: the last one if there were several.",
+      answer_status: "Did the model finish its answer? Complete = yes. Cut off / No answer = it ended early or is missing, with the provider's reason. A cut-off answer can still be valid if every question was found.",
+      raw_response: "The model's reply exactly as received (line breaks are shown as |), or the error message.",
+      data_source: "LLM-synthetic = the answers were written by an AI model, not by people.",
+      sedg_version: "Version of SEDG that made this file.",
+      provider: "Company or service the model was called through.",
+      model: "Same as model_name.",
+      seed: "Number that decides which persona and condition each respondent gets. Use the same seed to repeat the assignment. It is not sent to the model."
+    };
+
+    // Writes the Excel file (CSV if Excel fails) with the provenance columns, the manifest and the variable descriptions.
     // Returns true once a file was handed to the browser.
     function writeGenerationFile(generatedRows, context, baseFilename, setStatus = () => {}) {
       const provider = context.provider || "";
@@ -7886,6 +7916,12 @@ Important rules:
         }
         const manifestSheet = XLSX.utils.json_to_sheet(manifestRows, { header: ["key", "value"] });
         XLSX.utils.book_append_sheet(workbook, manifestSheet, "manifest");
+
+        const descriptionSheet = XLSX.utils.json_to_sheet(
+          columnsWithProvenance.filter(column => VARIABLE_DESCRIPTIONS[column]).map(column => ({ variable: column, description: VARIABLE_DESCRIPTIONS[column] })),
+          { header: ["variable", "description"] });
+        descriptionSheet["!cols"] = [{ wch: 20 }, { wch: 150 }];
+        XLSX.utils.book_append_sheet(workbook, descriptionSheet, "Variable Descriptions");
 
         XLSX.writeFile(workbook, `${baseFilename}.xlsx`);
         setStatus("✓ Excel file downloaded. Check your Downloads folder.", "#067647");
@@ -8873,6 +8909,7 @@ GENERATION (cloud)
   backs off for 30 seconds when the provider returns 429 (rate limit), then retries those rows.
 - Answers are parsed as Q1=3 etc.; invalid answers are retried up to 5 times. The output Excel file has one row per
   respondent with validation, invalid_questions, retry_count, raw_response and one column per question.
+- The Excel file has a "Variable Descriptions" sheet that explains every column except the questions.
 - input_tokens = input tokens the model read (text, images and cached input); input_status = "Complete", "Cut off",
   "Too long: refused by the provider" or not reported. answer_status = "Complete", or why the answer is cut off or
   missing (length limit, context window full, content filter), as the provider reports it. A cut-off answer can still be

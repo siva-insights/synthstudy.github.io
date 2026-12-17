@@ -1026,6 +1026,38 @@ def create_docx(data, filepath):
     doc.save(filepath)
 
 
+# "Variable Descriptions" sheet: what each column of the output means (the question columns explain themselves).
+# The website has its own list for cloud runs: VARIABLE_DESCRIPTIONS in index.html.
+VARIABLE_DESCRIPTIONS = {
+    "respondent_id": "Number of the synthetic respondent. Each row is one respondent in a separate conversation with the model.",
+    "study_name": "Study name you entered.",
+    "pid": "ID of the persona given to this respondent. no_persona_1, no_persona_2 etc. if no persona was used.",
+    "persona_summary": "Persona text given to the model. Empty if no persona was used.",
+    "condition_code": "Number of the experimental condition this respondent was assigned to.",
+    "condition_name": "Name you gave the condition.",
+    "condition_stimuli": "Stimuli text of the condition as you entered it. {Q1}, {Image1} etc. mark where questions and images were placed.",
+    "model_name": "Model that wrote the answers.",
+    "temperature": "Randomness setting sent to the model (0 = least random).",
+    "validation": "valid = every question has a usable answer. invalid = the model answered, but at least one answer is missing or outside the scale. error = no answer; the reason is in raw_response.",
+    "invalid_questions": "Questions whose answer is missing or outside the scale. Empty when all are fine.",
+    "retry_count": "How many times the model was asked in all. 1 = the first answer was used; 5 = the maximum (always 1 at temperature 0).",
+    "seconds_taken": "Seconds from sending the request to the final answer, including repeated tries.",
+    "prompt": "Full text sent to the model for this respondent.",
+    "prompt_words": "Number of words in the prompt.",
+    "num_ctx_used": "Context window used, in tokens: the space for the input, the thinking and the answer together.",
+    "input_status": "Did the model read the whole input? Complete = yes. Cut off = only part of it. Too long = it did not fit and was not sent.",
+    "input_tokens": "Input tokens the model read (text and images), as reported by Ollama. For one request: the last one if there were several.",
+    "raw_response": "The model's reply exactly as received (line breaks are shown as |), or the reason there is none.",
+    "reasoning_effort": "Reasoning (thinking) setting sent to the model, or why none was sent.",
+    "thinking_used": "yes = the model returned thinking text for this answer. no = it did not.",
+    "raw_thinking": "The model's thinking text, kept apart from its answer. Empty if there was none.",
+    "data_source": "LLM-synthetic = the answers were written by an AI model, not by people.",
+    "sedg_version": "Version of SEDG that made this file.",
+    "provider": "ollama = the model ran on this computer.",
+    "seed": "Number that decides which persona and condition each respondent gets. Use the same seed to repeat the assignment. It is not sent to the model.",
+}
+
+
 def _write_xlsx_with_manifest(csv_path, xlsx_path, manifest):
     # ponytail: manifest is a flat key/value sheet, not a full audit log; extend if per-row provenance diffs are ever needed
     df = pd.read_csv(csv_path)
@@ -1033,6 +1065,10 @@ def _write_xlsx_with_manifest(csv_path, xlsx_path, manifest):
     with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
         df.to_excel(writer, sheet_name="Sheet1", index=False)
         manifest_df.to_excel(writer, sheet_name="manifest", index=False)
+        pd.DataFrame([(c, VARIABLE_DESCRIPTIONS[c]) for c in df.columns if c in VARIABLE_DESCRIPTIONS],
+                     columns=["variable", "description"]).to_excel(writer, sheet_name="Variable Descriptions", index=False)
+        sheet = writer.sheets["Variable Descriptions"]
+        sheet.column_dimensions["A"].width, sheet.column_dimensions["B"].width = 20, 150
 
 
 EXCEL_CELL_LIMIT = 32767
