@@ -4,23 +4,134 @@ SEDG helps behavioral researchers generate synthetic participant responses for e
 
 **Live app:** https://synthstudy.vercel.app/
 
-## Features
+**Contents:** [What SEDG does](#what-sedg-does) · [Cloud or local](#cloud-or-local-models) · [Quick start](#quick-start) · [How a run works](#how-a-run-works) · [When SEDG asks again](#when-sedg-asks-the-model-again) · [When a run stops](#when-a-run-stops-by-itself) · [The output file](#the-output-file) · [Cost](#cost) · [Privacy](#where-your-data-goes) · [Responsible use](#reproducibility-and-responsible-use) · [Common questions](#common-questions)
 
-- Cloud providers: OpenAI, Gemini, Claude, and OpenRouter, using your own API key
-- Local models via Ollama, through the companion "OLSEDG Helper" app
-- Personas: HuggingFace Twin-2K-500 digital twins, custom Excel upload, or no persona
-- Discrete, continuous, or text response scales
-- Export to xlsx and docx
-- Optional random seed for reproducible runs
-- Provenance columns marking output as LLM-synthetic
+## What SEDG does
 
-## Use the web app
+You describe an experiment: the conditions, the stimuli, and the questions. SEDG asks a large language model (LLM) to answer as many separate survey respondents, checks every answer, and gives you an Excel file with one row per respondent.
 
-Open https://synthstudy.vercel.app/ — no installation required.
+- **Models:** OpenAI, Google Gemini, Anthropic Claude and OpenRouter with your own API key, or local models through Ollama.
+- **Respondents:** published persona datasets (Twin-2K-500, NVIDIA Nemotron-Personas-USA, PersonaHub), your own Excel sheet of personas, or no persona.
+- **Stimuli:** text and images. Audio and video also work with cloud models that accept them.
+- **Questions:** whole-number scales, decimal scales, or open text.
+- **Record keeping:** every row holds the exact prompt, the model's raw reply, the settings used, and a label saying the data is synthetic.
 
-## Run the local helper
+## Cloud or local models
 
-Download a prebuilt "OLSEDG Helper" app from [GitHub Releases](https://github.com/siva-insights/synthstudy.github.io/releases), or run it from source:
+| | Cloud | Local (OLSEDG) |
+|---|---|---|
+| Where the model runs | On the provider's servers | On your own computer, through Ollama |
+| What you need | A browser and an API key | The OLSEDG Helper app, Ollama, and a downloaded model |
+| Cost | The provider bills you | Free |
+| Study materials | Sent to the provider | Stay on your computer |
+| Files accepted | Images, audio, video (depends on the model) | Images (depends on the model) |
+
+## Quick start
+
+1. Open https://synthstudy.vercel.app/. There is nothing to install for cloud models.
+2. **LLM Setup:** choose a cloud provider, paste your API key and pick a model. For a local model, start the OLSEDG Helper and click **Validate Setup**.
+3. **Study Setup:** enter the study name, number of conditions, samples per condition, temperature, and persona source.
+4. **Stimuli:** write the text for each condition. Put `{Q1}`, `{Q2}` where each question should appear, and `{Image1}`, `{Image2}` where images go.
+5. **Questions:** add the question text and the scale.
+6. Click **View Preview** to see exactly what each respondent will receive.
+7. Click **Generate Responses**. The Excel file downloads when the run ends.
+
+Try 2 or 3 samples per condition first and look at the file before a large run. **Download Study Info** saves the whole setup as a Word file that you can load again later.
+
+## How a run works
+
+1. **Assignment.** Each condition gets exactly the number of samples you asked for. Personas and conditions are assigned at random or in order, as you choose.
+2. **Prompt.** For each respondent, SEDG fills the Generic Instruction with the persona, the stimuli with the questions in place, and the required answer format. You can edit the Generic Instruction.
+3. **Request.** Each respondent is a separate conversation. No respondent sees another respondent's answers.
+4. **Check.** SEDG reads answers in the form `Q1=3`. An answer is **valid** when every question shown has a usable answer within its scale.
+5. **Save.** Every respondent gets a row, including those with an invalid answer or an error, so nothing is dropped without a trace.
+
+## When SEDG asks the model again
+
+Asking again is a new request, and paid models bill each one. SEDG asks again only in these cases:
+
+| What happened | What SEDG does |
+|---|---|
+| An answer is missing or outside the scale, or there is no text | Asks again, up to 5 times in all |
+| The same, but temperature is 0 | Asks once only, because the model would give nearly the same answer (models that ignore temperature are still asked again) |
+| The same, but the answer reached the length limit (cloud) | Does not ask again, because it would most likely be cut off again |
+| The provider reports a rate limit (cloud, error 429) | Waits and sends the same request again for a few rounds. The count above continues; it does not start over |
+| The provider reports an error inside its reply (OpenRouter) | Asks again, up to 5 times in all |
+| The model refuses the chosen reasoning level (cloud) | Sends it once more without the level |
+| Any other error (cloud), such as a wrong API key | Does not ask again. The row is marked `error` |
+
+The `retry_count` column shows how many times the model was asked, and `retry_reason` says why. After a cloud run, the screen also shows the number of extra requests.
+
+Temperature 0 is the default. If you get many invalid answers, set a higher temperature so that SEDG can ask again, or try another model.
+
+## When a run stops by itself
+
+Finished responses are kept and downloaded when:
+
+- 10 respondents in a row get no answer at all
+- a cloud model refuses the input because it is too long
+- the free OpenRouter requests for the day are used up
+- Ollama reports an error during a local run
+
+Input that is too long is never shortened by SEDG. For local models, the helper measures the longest input first and does not start if it cannot fit. You can set the context window after **Validate Setup**.
+
+You can also press Stop at any time. If the browser tab closes during a cloud run, SEDG offers the finished responses when you open it again in the same browser (kept for 7 days).
+
+## The output file
+
+The Excel file has three sheets: the responses, `manifest` (the settings of the run), and `Variable Descriptions` (what each column means). These columns tell you whether a row can be used:
+
+| Column | What it tells you |
+|---|---|
+| `validation` | `valid`, `invalid` (an answer is missing or outside the scale) or `error` (no answer) |
+| `invalid_questions` | Which questions have a problem |
+| `retry_count`, `retry_reason` | How many times the model was asked, and why |
+| `input_status`, `input_tokens` | Whether the model read the whole input, and how much it read |
+| `answer_status` (cloud) | Whether the model finished its answer, or why it was cut off |
+| `raw_response` | The model's reply as received, or the error message |
+
+An answer that was cut off can still be `valid` when every question was found in it. Check `answer_status`, especially for open text questions.
+
+If a cell is too long for Excel, a cloud run is saved as CSV instead. A CSV file has only the responses.
+
+## Cost
+
+SEDG is free. With cloud models you pay the provider for input and output tokens, including thinking tokens for reasoning models. SEDG shows an estimate before the run. It does not include answers that have to be asked again. **Optimize for Prompt Caching** (on by default) can lower the input cost.
+
+## Where your data goes
+
+- **Cloud models:** your browser sends the prompts and files directly to the provider you chose. Your API key is used only for those requests, and SEDG does not save it.
+- **Local models:** prompts go only to Ollama on your own computer.
+- **Unfinished cloud runs:** finished responses are kept in your own browser for up to 7 days, then removed.
+- **SEDG's own records:** page statistics and usage counts, such as the number of responses generated. They do not include study materials or responses. Comments you post under Community are public.
+- **SEDG Helper (the chat on the page):** runs on your own API key or OpenRouter account. It sends your question, the settings, the error on screen, and the run log, but not your API key, study name, stimuli, questions or personas. Anything you type in the chat is sent.
+
+## Reproducibility and responsible use
+
+The **random seed** repeats which persona and which condition each respondent gets. It is not sent to the model, so answers can still differ between runs. To document a run, keep the Study Info file and the output file.
+
+Synthetic responses are for piloting and pretesting. They are not a substitute for human participants in confirmatory research. Every row is marked `LLM-synthetic`.
+
+## Common questions
+
+**The helper is not found.** Start the OLSEDG Helper, keep port 8000 free, and use Chrome, Edge or Firefox.
+
+**A local model is slow.** It may be too large for your graphics memory. Try a smaller one from the recommended lightweight models.
+
+**`(no text from the model)` in `raw_response`.** The reply was empty. Reasoning models can use all their space on thinking, so choose a lower reasoning level or another model.
+
+**Still stuck?** Ask the SEDG Helper chat on the page, or use **Raise an issue** there.
+
+## Install the OLSEDG Helper (local models)
+
+1. Install [Ollama](https://ollama.com/).
+2. Download the OLSEDG Helper for macOS or Windows from the website or from [GitHub Releases](https://github.com/siva-insights/synthstudy.github.io/releases).
+3. Open it and install a model under **Install Model**.
+4. Keep the helper open while you generate responses. Its **Update** button installs new versions.
+
+Output files are saved in your Downloads folder.
+
+To run the helper from source instead:
 
 ```bash
 cd backend
@@ -36,14 +147,12 @@ uvicorn app:app
 xattr -dr com.apple.quarantine "OLSEDG Helper.app"
 ```
 
-## Documentation
+## More documentation
+
+This page describes the current version. The two Word files below are from July 2026, so some details in them are older:
 
 - [SEDG_User_Guide.docx](SEDG_User_Guide.docx)
 - [SEDG_Parameters.docx](SEDG_Parameters.docx)
-
-## Reproducibility & responsible use
-
-Set a random seed to reproduce a run. All generated output is labeled as synthetic. Synthetic responses are meant for piloting and pretesting — they are not a substitute for human subjects in confirmatory research.
 
 ## Tests
 

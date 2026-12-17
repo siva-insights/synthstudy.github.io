@@ -967,6 +967,18 @@ def ollama_cpu_notice(model_name):
     return None
 
 
+def describe_invalid_answer(raw_text, answers, invalid_questions):
+    """Why an answer can't be used, for the retry_reason column (question numbers and values only)."""
+    if not str(raw_text).strip():
+        return "no text from the model"
+    blank = [q for q in invalid_questions if answers.get(q) == ""]
+    decimal = [q for q in blank if re.search(rf"{q}\s*=\s*-?\d", raw_text, re.IGNORECASE)]
+    missing = [q for q in blank if q not in decimal]
+    return ", ".join(([f"{', '.join(missing)} missing"] if missing else [])
+                     + [f"{q} not a whole number" for q in decimal]
+                     + [f"{q} outside the scale ({answers[q]})" for q in invalid_questions if q not in blank])
+
+
 def get_valid_response_with_retries(model_name, prompt, temperature, questions, max_retries=5, images=None, seed=None, num_ctx=None, think=None, with_thinking=False):
     # Retry up to max_retries times; if the response is still invalid after all attempts,
     # save the last attempt as-is so no respondent row is silently dropped from the output.
@@ -975,6 +987,7 @@ def get_valid_response_with_retries(model_name, prompt, temperature, questions, 
     last_validation = "invalid"
     last_invalid_questions = []
     last_thinking = ""
+    _WORKER.retry_reasons = []   # why each further request was sent
 
     def _result(*values, thinking=""):
         return (*values, thinking) if with_thinking else values
@@ -996,6 +1009,8 @@ def get_valid_response_with_retries(model_name, prompt, temperature, questions, 
         last_validation = validation
         last_invalid_questions = invalid_questions
         last_thinking = thinking
+        if attempt < max_retries:
+            _WORKER.retry_reasons.append(f"Try {attempt}: {describe_invalid_answer(raw_response, answers, invalid_questions)}")
 
     return _result(last_answers, last_validation, last_invalid_questions, max_retries, last_raw_response,
                    thinking=last_thinking)
@@ -1040,7 +1055,8 @@ VARIABLE_DESCRIPTIONS = {
     "temperature": "Randomness setting sent to the model (0 = least random).",
     "validation": "valid = every question has a usable answer. invalid = the model answered, but at least one answer is missing or outside the scale. error = no answer; the reason is in raw_response.",
     "invalid_questions": "Questions whose answer is missing or outside the scale. Empty when all are fine.",
-    "retry_count": "How many times the model was asked in all. 1 = the first answer was used; 5 = the maximum (always 1 at temperature 0).",
+    "retry_count": "How many times the model was asked in all. 1 = asked once; 5 = the maximum (always 1 at temperature 0).",
+    "retry_reason": "Why the model was asked again, one reason per extra request (for example: Try 1: Q2 missing), or why it was not asked again. Empty if the first answer was fine.",
     "seconds_taken": "Seconds from sending the request to the final answer, including repeated tries.",
     "prompt": "Full text sent to the model for this respondent.",
     "prompt_words": "Number of words in the prompt.",
@@ -1317,6 +1333,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
             "validation",
             "invalid_questions",
             "retry_count",
+            "retry_reason",
             "seconds_taken",
             "prompt",
             "prompt_words",
@@ -1504,6 +1521,9 @@ def run_generation_job(job_id: str, data: GenerateRequest):
             start_time = time.time()
             try:
                 result = _ask(r)
+                reason = "; ".join(_WORKER.retry_reasons)
+                if max_retries == 1 and result[1] != "valid":
+                    reason = "Not asked again: temperature is 0"
                 read = _WORKER.input_tokens
                 if read is None:
                     status = "Not reported by Ollama"
@@ -1515,7 +1535,8 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 names = [f"Q{q.question_number}" for q in r["questions"]]
                 result = {}, "error", names, 1, "(input too long: not sent to the model)", ""
                 read, status = ex.tokens, "Too long: not sent to the model"
-            return result, round(time.time() - start_time, 3), status, read
+                reason = ""
+            return result, round(time.time() - start_time, 3), status, read, reason
 
         def _ask(r):
             return get_valid_response_with_retries(
@@ -1570,7 +1591,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 outcome = future.result()
                 if outcome is None:   # the run ended before this respondent started
                     continue
-                (answers, validation, invalid_questions, retry_count, raw_response, raw_thinking), seconds_taken, input_status, input_tokens = outcome
+                (answers, validation, invalid_questions, retry_count, raw_response, raw_thinking), seconds_taken, input_status, input_tokens, retry_reason = outcome
 
                 respondent_id = r["respondent_id"]
                 condition_number = r["condition_number"]
@@ -1621,6 +1642,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                     "validation": validation,
                     "invalid_questions": ",".join(invalid_questions),
                     "retry_count": retry_count,
+                    "retry_reason": retry_reason,
                     "seconds_taken": seconds_taken,
                     "prompt": prompt,
                     "prompt_words": prompt_words,

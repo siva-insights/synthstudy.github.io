@@ -3778,7 +3778,7 @@ Important rules:
       html += `<div class="cost-total">Estimated cost: ${totalText}${responses >= 1 ? help : ""}</div>`;
       html += `<div class="cost-note">${fmt(inputTokens)} input tokens (${rateLabel("input", rIn)}${usesAudio && rAudio !== rIn ? `; ${rateLabel("audio", rAudio)}` : ""})
         + ${fmt(tokens.output)} output tokens (${rateLabel("output", rOut)}), for ${fmt(responses)} responses.
-        Conservative: every input token is priced at the full rate, and retries for invalid answers (up to 5 per respondent) would add to this.</div>`;
+        Conservative: every input token is priced at the full rate, and asking again after an invalid answer (up to 5 requests per respondent; only one at temperature 0) would add to this.</div>`;
       if (media.unknownLength.length) {
         html += `<div class="cost-note">⚠ The length of ${escapeHTML(media.unknownLength.join(", "))} couldn't be read, so it isn't counted.</div>`;
       }
@@ -5156,6 +5156,7 @@ Important rules:
         "validation",
         "invalid_questions",
         "retry_count",
+        "retry_reason",
         "seconds_taken",
         "prompt",
         "prompt_words",
@@ -5191,6 +5192,7 @@ Important rules:
         validation: "",
         invalid_questions: "",
         retry_count: "",
+        retry_reason: "",
         seconds_taken: "",
         prompt: prompt,
         prompt_words: String(countWords(prompt)),
@@ -7029,6 +7031,10 @@ Important rules:
       return empty ? "No answer: the model returned no text" : "Not reported by the provider";
     }
 
+    function endedByLength(endReason) {
+      return ["length", "max_tokens", "model_context_window_exceeded"].includes(String(endReason || "").toLowerCase());
+    }
+
     // The provider refused the request because the input doesn't fit in the model's context window
     function isInputTooLong(error) {
       return !error.isRateLimit && /context_length_exceeded|prompt is too long|maximum context length|exceeds? (?:the |the model's )?(?:available |maximum )?context|input token count[^.]{0,40}exceeds/i.test(String(error.message || error));
@@ -7302,7 +7308,7 @@ Important rules:
         _log(`  [REASONING] HTTP ${err.status} with effort "${effort}" — retrying this request without an effort level`);
         const result = await send("");
         markReasoningRejected(effort, err);
-        return result;
+        return { ...result, withoutEffort: true };
       }
     }
 
@@ -7349,34 +7355,59 @@ Important rules:
       return { answers, validation, invalidQuestions };
     }
 
-    async function getValidCloudResponse(cloudModelProvider, apiKey, modelName, prompt, temperature, questionNumbers, imagesData = {}, maxRetries = 5, cacheOpts = null, isStopped = () => false) {
-      let last = { answers: {}, validation: "invalid", invalidQuestions: [], rawResponse: "" };
+    // Why an answer can't be used, for the retry_reason column (question numbers and values only)
+    function describeInvalidAnswer(text, answers, invalidQuestions) {
+      if (!String(text || "").trim()) return "no text from the model";
+      const missing = invalidQuestions.filter(q => answers[q] === "");
+      const outside = invalidQuestions.filter(q => answers[q] !== "").map(q => `${q} outside the scale (${answers[q]})`);
+      return [...(missing.length ? [`${missing.join(", ")} missing`] : []), ...outside].join(", ");
+    }
+
+    // Asks for one respondent's answer, up to maxRetries times in all. "tries" belongs to the respondent, so after a
+    // rate limit the count goes on instead of starting again. count = replies so far, paid = those with model output,
+    // reasons = why each further request was sent, next = why the next one is needed (recorded once it is sent).
+    // askOnce: temperature 0, where the model gives nearly the same answer again.
+    async function getValidCloudResponse(cloudModelProvider, apiKey, modelName, prompt, temperature, questionNumbers, imagesData = {}, maxRetries = 5, cacheOpts = null, isStopped = () => false, askOnce = false, tries = { count: 0, paid: 0, reasons: [] }) {
       let replyError = null;
 
-      for (let attempt = 1; attempt <= maxRetries; attempt++) {
-        if (attempt > 1 && isStopped()) break;   // the run has ended: don't send (or pay for) more attempts
+      while (tries.count < maxRetries) {
+        if (tries.count > 0 && isStopped()) break;   // the run has ended: don't send (or pay for) more attempts
+        if (tries.next) { tries.reasons.push(tries.next); tries.next = ""; }
         let result;
         try {
           result = await callCloudModel(cloudModelProvider, apiKey, modelName, prompt, temperature, imagesData, cacheOpts);
         } catch (error) {
+          if (error.isRateLimit) tries.next = "Rate limit (429): sent again after waiting";
           if (!error.insideReply || error.isRateLimit || isInputTooLong(error)) throw error;
+          tries.count++;
+          tries.next = `Try ${tries.count}: the provider reported an error${error.status ? ` (${error.status})` : ""}`;
           replyError = error;   // often passes by itself: try again, like any attempt without an answer
           continue;
         }
+        tries.count++;
+        tries.paid++;
+        if (result.withoutEffort) tries.reasons.push("Reasoning level not accepted: sent again without it");
         const rawResponse = result.text;
         const reasoningSent = result.reasoningSent || "";
         const { inputTokens, endReason } = result;
         const { answers, validation, invalidQuestions } = parseCloudAnswers(rawResponse, questionNumbers);
 
-        if (validation === "valid") {
-          return { answers, validation, invalidQuestions, retryCount: attempt, rawResponse, reasoningSent, inputTokens, endReason };
-        }
+        tries.last = { answers, validation, invalidQuestions, rawResponse, reasoningSent, inputTokens, endReason };
+        if (validation === "valid") return { ...tries.last, retryCount: tries.count };
 
-        last = { answers, validation, invalidQuestions, rawResponse, reasoningSent, inputTokens, endReason };
+        tries.next = `Try ${tries.count}: ${describeInvalidAnswer(rawResponse, answers, invalidQuestions)}`;
+        // Asking again would cost the same and most likely end the same way
+        const notAgain = endedByLength(endReason) ? "the length limit was reached" : askOnce ? "temperature is 0" : "";
+        if (notAgain) {
+          tries.notAgain = true;
+          if (tries.count < maxRetries) tries.reasons.push(`Not asked again: ${notAgain}`);
+          break;
+        }
       }
 
+      const last = tries.last || { answers: {}, validation: "invalid", invalidQuestions: [], rawResponse: "" };
       if (replyError && !String(last.rawResponse).trim()) throw replyError;
-      return { ...last, retryCount: maxRetries };
+      return { ...last, retryCount: tries.count };
     }
 
     // A cloud run stops by itself after this many respondents in a row with no answer at all: no text from the
@@ -7425,12 +7456,15 @@ Important rules:
       const cacheOpts = buildRowCacheOpts(row, cacheCtx);
 
       let rateLimited = false, tooLong = false;
+      // Kept with the row (not saved or exported), so a rate limit doesn't start the count again
+      if (!row._tries) Object.defineProperty(row, "_tries", { value: { count: 0, paid: 0, reasons: [] }, enumerable: false });
+      const tries = row._tries;
       try {
-        const result = await getValidCloudResponse(cloudModelProvider, apiKey, modelName, row.prompt, temperature, embeddedQuestionNumbers, imagesData, 5, cacheOpts, () => !!row._stopState?.requested);
+        const result = await getValidCloudResponse(cloudModelProvider, apiKey, modelName, row.prompt, temperature, embeddedQuestionNumbers, imagesData, 5, cacheOpts, () => !!row._stopState?.requested,
+          parseFloat(row.temperature) === 0, tries);
 
         row.validation = result.validation;
         row.invalid_questions = result.invalidQuestions.join(",");
-        row.retry_count = String(result.retryCount);
         row.raw_response = String(result.rawResponse).replace(/\n/g, " | ");
         if (!String(result.rawResponse).trim()) {
           row.validation = "error";
@@ -7465,6 +7499,8 @@ Important rules:
         }
       } finally {
         row.seconds_taken = ((Date.now() - startTime) / 1000).toFixed(3);
+        row.retry_count = tries.count ? String(tries.count) : "";
+        row.retry_reason = tries.reasons.join("; ");
       }
       // Keep a copy in this browser so a closed tab doesn't lose it (never blocks or breaks the run)
       if (_activeRunSaver && !row._stopState?.requested) _activeRunSaver(row);
@@ -7845,7 +7881,8 @@ Important rules:
       reasoning_effort: "Exact reasoning (thinking) setting sent to the model, or why none was sent.",
       validation: "valid = every question has a usable answer. invalid = the model answered, but at least one answer is missing or outside the scale. error = no answer; the reason is in raw_response.",
       invalid_questions: "Questions whose answer is missing or outside the scale. Empty when all are fine.",
-      retry_count: "How many times the model was asked in all. 1 = the first answer was used; 5 = the maximum. Each time is a separate paid request. Empty if the request failed.",
+      retry_count: "How many times the model was asked in all. 1 = asked once; 5 = the maximum. Paid models bill each time. Requests refused by a rate limit are not counted. Empty if no reply was received.",
+      retry_reason: "Why the model was asked again, one reason per extra request (for example: Try 1: Q2 missing), or why it was not asked again. Empty if the first answer was fine.",
       seconds_taken: "Seconds from sending the request to the final answer, including repeated tries.",
       prompt: "Full text sent to the model for this respondent.",
       prompt_words: "Number of words in the prompt.",
@@ -8439,6 +8476,7 @@ Important rules:
               ? `<p><strong>${answered} of ${totalSamples}</strong> respondents answered before the run stopped.${finished.length ? ` The file is downloaded below${finished.length > answered ? `; it also lists the ${finished.length - answered} without an answer, marked "error"` : ""}.` : ""}</p>`
               : `<p>You stopped the run. <strong>${finished.length} of ${totalSamples}</strong> responses had finished${finished.length ? " and are downloaded below" : ""}.
               Requests that were already on their way are not included.</p>`}
+            ${finished.length ? retryNoteHtml(rows.filter(row => row.validation && row.validation !== "rate_limited")) : ""}
             ${cutOffNoteHtml(finished)}
             <p id="cloudDownloadStatus" class="status-line" role="status"></p>
             ${finished.length ? `<button type="button" class="btn-primary" onclick="downloadCloudGenerationResults()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download Responses</button>` : ""}
@@ -8494,6 +8532,7 @@ Important rules:
           <div class="preview-title">Generation Complete</div>
           <p><strong>Total responses generated:</strong> ${totalSamples}</p>
           ${reasoningNote}
+          ${retryNoteHtml(rows)}
           ${cutOffNoteHtml(rows)}
           ${failedHtml}
           <p id="cloudDownloadStatus" class="status-line" role="status"></p>
@@ -8508,6 +8547,19 @@ Important rules:
       if (downloaded) await deleteSavedRun(runSave.runId);
 
       renderAnalysisPanel();
+    }
+
+    // Shown when a cloud run ends: requests beyond the first one per respondent (each is billed on paid models)
+    function retryNoteHtml(rows) {
+      const tries = rows.map(row => row._tries).filter(Boolean);
+      const extra = tries.reduce((sum, t) => sum + Math.max(0, t.paid - 1), 0);
+      const again = tries.filter(t => t.paid > 1).length;
+      const notAgain = tries.filter(t => t.notAgain).length;
+      return `<p class="meta-note"><strong>Extra requests:</strong> ${extra
+          ? `${extra}, because ${again} respondent${again === 1 ? "" : "s"} gave an answer that could not be used and had to be asked again. Paid models bill each request.`
+          : "none. No respondent was asked more than once."}
+        ${notAgain ? `${notAgain} incomplete answer${notAgain === 1 ? " was" : "s were"} not asked again (temperature 0 or length limit).` : ""}
+        ${extra || notAgain ? "See retry_count and retry_reason in the file." : ""}</p>`;
     }
 
     // Shown when a cloud run ends, so cut-off text isn't only visible in the file
@@ -8868,14 +8920,26 @@ Important rules:
 generates synthetic survey responses from LLMs for behavioral experiments. Help the user fix errors and use the app.
 Answer briefly, in plain language, with numbered steps when there is something to do. Only describe features listed
 here; if you are not sure, say so and suggest "Raise an issue" (link at the bottom of this chat; it opens a short
-form that sends the report to the SEDG team as a GitHub issue).
+form that sends the report to the SEDG team as a GitHub issue). The full documentation is the README:
+https://github.com/siva-insights/synthstudy.github.io#readme (give this link when the user wants to read more).
+
+WHAT SEDG DOES
+The user describes an experiment (conditions, stimuli, questions). SEDG assigns a persona and a condition to each
+respondent, builds one prompt per respondent from the Generic Instruction, sends each as a separate conversation to the
+chosen LLM, checks the answers against the scales, and gives an Excel file with one row per respondent. Every respondent
+gets a row, also when the answer is invalid or failed. The random seed only repeats the persona and condition
+assignment; it is not sent to the model, so answers can differ between runs. Synthetic responses are for piloting and
+pretesting, not a substitute for human participants in confirmatory research.
+Data: cloud prompts go from the browser directly to the chosen provider, and SEDG does not save the API key; local
+prompts stay on the user's computer. SEDG itself records only usage counts.
 
 APP LAYOUT (top to bottom)
 1. LLM Setup: "Run LLM in Local Machine" or "Run LLM using a Cloud Provider".
    - Local: needs the OLSEDG Helper desktop app running (it serves http://localhost:8000) and Ollama models.
      "Validate Setup" checks the helper. If it says the helper is not running: start the OLSEDG Helper app, allow it
      in macOS Security settings if blocked, keep port 8000 free, and use Chrome/Edge/Firefox (Safari can block
-     localhost requests from HTTPS sites). Local models have a limited context window; very long prompts are cut.
+     localhost requests from HTTPS sites). After validation, "context window" sets the space for input, thinking and
+     answer together: x2 or x4 of the longest input, a number, or the model's maximum. Input is never cut silently.
    - Cloud: choose OpenAI GPT, Google Gemini, Anthropic Claude or OpenRouter, paste that provider's API key, pick a
      model (or "Other Model" and type the exact model id). The note under the model says if it accepts images, audio or video.
    - "Select reasoning effort level" (cloud): only the selected model's levels are listed; "Default (X)" sends nothing.
@@ -8907,8 +8971,15 @@ APP LAYOUT (top to bottom)
 GENERATION (cloud)
 - Each respondent is a separate, independent conversation. Several run at once; the app speeds up automatically and
   backs off for 30 seconds when the provider returns 429 (rate limit), then retries those rows.
-- Answers are parsed as Q1=3 etc.; invalid answers are retried up to 5 times. The output Excel file has one row per
-  respondent with validation, invalid_questions, retry_count, raw_response and one column per question.
+- Answers are parsed as Q1=3 etc. The output Excel file has one row per respondent with validation, invalid_questions,
+  retry_count, retry_reason, raw_response and one column per question. validation: valid = every question has a usable
+  answer; invalid = the model answered but something is missing or outside the scale; error = no answer.
+- Asking again (each time is a new request that paid models bill): a missing or out-of-scale answer or an empty reply is
+  asked again, up to 5 times in all. NOT asked again: at temperature 0 (the default; the model would give nearly the same
+  answer) and when the answer reached the length limit. A rate limit (429) is waited out and sent again; refused requests
+  normally cost nothing, and the count goes on instead of starting over. An error inside an OpenRouter reply is tried
+  again; other errors are not. retry_count = times asked, retry_reason = why (or why not again). The end screen shows the
+  number of extra requests. Many invalid answers at temperature 0: raise the temperature or try another model.
 - The Excel file has a "Variable Descriptions" sheet that explains every column except the questions.
 - input_tokens = input tokens the model read (text, images and cached input); input_status = "Complete", "Cut off",
   "Too long: refused by the provider" or not reported. answer_status = "Complete", or why the answer is cut off or
@@ -8920,6 +8991,13 @@ GENERATION (cloud)
   (an Excel file marked partial) and Discard. Saved runs stay only in that browser and are removed after 7 days.
 - If a run stops with an error, the box shows the exact error with Copy, "Ask SEDG Helper" and "Raise an issue", and
   offers to download the responses that finished. Failed responses in a completed run are shown the same way.
+
+GENERATION (local, OLSEDG Helper)
+- The helper measures the longest input first and doesn't start if it can't fit in the context window. Small models answer
+  up to 3 respondents at once. There is no time limit per answer; "Stop" ends the run and keeps the finished respondents.
+- Same rules for asking again (up to 5 times in all, once at temperature 0). The file is saved in the Downloads folder and
+  has the same columns as a cloud run except answer_status, plus thinking_used and raw_thinking.
+- It stops by itself after 10 respondents in a row with no text. New helper versions: the Update button in the helper.
 
 COMMON ERRORS AND FIXES
 - "{Qn} is referenced … but Question n has not been added" / "Question n … not referenced": add the question or the
