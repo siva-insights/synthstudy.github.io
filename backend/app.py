@@ -90,6 +90,36 @@ def estimate_num_ctx(prompt: str) -> int:
     num_ctx = (prompt_words + 500 + 3061) * 2
     return int(num_ctx)
     
+# Context window = room for input + thinking + answer, in tokens. x2 / x4 multiply the longest input of the study;
+# the minimum keeps enough room for the answer (x2) and for thinking (x4) when the input is short.
+CONTEXT_FACTORS = {"x2": (2, 8000), "x4": (4, 16000)}
+
+
+def estimate_tokens(prompt, images=0):
+    """Rough size in tokens, on the high side, for any language (the exact number is measured by Ollama)."""
+    text = str(prompt)
+    other = sum(1 for ch in text if ord(ch) > 127)   # e.g. Tamil or Chinese: about a token per character
+    return int(max(len(text.split()) * 1.5, (len(text) - other) / 3.5) + other * 1.2 + images * 1500) + 50
+
+
+def plan_context_window(setting, input_tokens, model_max, thinks):
+    """(window in tokens, how it was chosen) for a setting: "x2", "x4", "max", a number, or None (automatic)."""
+    if isinstance(setting, str) and setting.strip().isdigit():
+        setting = int(setting)
+    if isinstance(setting, int) and not isinstance(setting, bool) and setting > 0:
+        return (min(setting, model_max) if model_max else setting), f"entered by the user ({setting})"
+    if setting == "max" and model_max:
+        return model_max, "maximum of the model"
+    if setting not in CONTEXT_FACTORS:
+        setting = "x4" if thinks or setting == "max" else "x2"
+    factor, minimum = CONTEXT_FACTORS[setting]
+    window = max(factor * input_tokens, minimum)
+    note = f"x{factor} of the longest input" + (f" (minimum {minimum})" if factor * input_tokens < minimum else "")
+    if model_max and window > model_max:
+        return model_max, note + ", limited to the model's maximum"
+    return window, note
+
+
 def load_history():
     if not HISTORY_FILE.exists():
         return []
@@ -169,6 +199,7 @@ class GenerateRequest(BaseModel):
     images: Optional[dict[str, ImageData]] = None
     seed: Optional[int] = None
     think: Optional[Union[bool, str]] = None   # reasoning (thinking) setting for models that support it
+    context_window: Optional[Union[int, str]] = None   # "x2", "x4", "max" or a number of tokens; None = automatic
 
 class OpenInstallRequest(BaseModel):
     model: str
@@ -242,7 +273,7 @@ THINK_LEVELS = ["low", "medium", "high"]
 def ollama_model_info(model_name):
     """What Ollama reports about an installed model: thinking support, exact version and the default
     settings it uses for anything SEDG does not set itself."""
-    info = {"installed": False, "name": model_name, "thinking": False, "think_levels": None, "inputs": [], "digest": "",
+    info = {"installed": False, "name": model_name, "thinking": False, "think_levels": None, "inputs": [], "max_context": 0, "digest": "",
             "family": "", "quantization": "", "parameter_size": "", "default_parameters": "", "ollama_version": ""}
     try:
         tags = requests.get(f"{OLLAMA_URL}/api/tags", timeout=5).json().get("models", [])
@@ -260,6 +291,8 @@ def ollama_model_info(model_name):
             default_parameters="; ".join(" ".join(line.split())
                                          for line in (show.get("parameters") or "").splitlines() if line.strip()),
         )
+        info["max_context"] = next((int(v) for k, v in (show.get("model_info") or {}).items()
+                                    if k.endswith(".context_length") and v), 0)
         abilities = show.get("capabilities") or []
         if abilities:
             info["inputs"] = ["text"] + (["image"] if "vision" in abilities else []) \
@@ -692,6 +725,19 @@ class JobStopped(Exception):
     """The run was stopped while this request was waiting for Ollama."""
 
 
+class InputTooLong(Exception):
+    """The input doesn't fit the context window. Ollama refused it instead of cutting it."""
+    def __init__(self, tokens=None):
+        super().__init__("input too long")
+        self.tokens = tokens   # its size, when Ollama reports it
+
+
+def raise_if_input_too_long(text):
+    size = re.search(r"request \((\d+) tokens\) exceeds", text)
+    if size or re.search(r"exceeds the available context|longer than the context length|input length exceeds the context", text):
+        raise InputTooLong(int(size.group(1)) if size else None)
+
+
 class OllamaReply:
     def __init__(self, status_code, text):
         self.status_code, self.text, self.ok = status_code, text, 200 <= status_code < 300
@@ -788,7 +834,7 @@ def model_memory_check(size_bytes):
             "fits_memory": size <= max(ram * 0.75, vram) if size and ram else None}
 
 
-def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx=None, think=None, with_thinking=False):
+def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx=None, think=None, with_thinking=False, num_predict=None):
     num_ctx = num_ctx or estimate_num_ctx(prompt)
 
     options = {
@@ -797,7 +843,11 @@ def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx
     }
     if seed is not None:
         options["seed"] = seed
+    if num_predict is not None:
+        options["num_predict"] = num_predict
+    _WORKER.input_tokens = None   # how many input tokens the model read, as Ollama reports it
 
+    # "truncate": False - an input that doesn't fit is refused; by default Ollama drops part of it without saying so.
     # Ollama returns a thinking model's reasoning in its own "thinking" field, apart from the answer
     if images:
         body = {
@@ -808,23 +858,29 @@ def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx
                 "images": [_to_jpeg_base64(img.base64) for img in images.values()]
             }],
             "stream": False,
+            "truncate": False,
             "options": options
         }
         if think is not None:
             body["think"] = think
         response = ollama_post("/api/chat", body)
         if not response.ok:
+            raise_if_input_too_long(response.text)
             raise RuntimeError(ollama_error_message(model_name, "Ollama vision error", response.status_code, response.text))
-        message = response.json().get("message", {})
+        result = response.json()
+        _WORKER.input_tokens = result.get("prompt_eval_count")
+        message = result.get("message", {})
         text, thinking = message.get("content", ""), message.get("thinking") or ""
     else:
-        body = {"model": model_name, "prompt": prompt, "stream": False, "options": options}
+        body = {"model": model_name, "prompt": prompt, "stream": False, "truncate": False, "options": options}
         if think is not None:
             body["think"] = think
         response = ollama_post("/api/generate", body)
         if not response.ok:
+            raise_if_input_too_long(response.text)
             raise RuntimeError(ollama_error_message(model_name, "Ollama /api/generate error", response.status_code, response.text))
         result = response.json()
+        _WORKER.input_tokens = result.get("prompt_eval_count")
         text, thinking = result.get("response", ""), result.get("thinking") or ""
     return (text, thinking) if with_thinking else text
 
@@ -1229,6 +1285,8 @@ def run_generation_job(job_id: str, data: GenerateRequest):
             "prompt",
             "prompt_words",
             "num_ctx_used",
+            "input_status",
+            "input_tokens",
             "raw_response",
             "reasoning_effort",
             "thinking_used",
@@ -1255,7 +1313,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
         # What Ollama reports about the model, and the reasoning (thinking) setting that will really be sent
         model_info = ollama_model_info(data.model_name)
         think_sent, reasoning_text = resolve_think(data.think, model_info)
-        run_settings = {"num_ctx": None, "parallel": None}
+        run_settings = {"num_ctx": None, "parallel": None, "window_note": "", "longest_input": None}
 
         def _manifest():
             return {
@@ -1278,6 +1336,9 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                     model_info.get("default_parameters", ""),
                 "ollama_version": model_info.get("ollama_version", ""),
                 "num_ctx": run_settings["num_ctx"],
+                "context_window_setting": run_settings["window_note"],
+                "longest_input_tokens": run_settings["longest_input"],
+                "model_max_context": model_info.get("max_context") or "",
                 "respondents_at_once": run_settings["parallel"],
             }
 
@@ -1354,10 +1415,12 @@ def run_generation_job(job_id: str, data: GenerateRequest):
 
         # Speed: Ollama reloads the whole model whenever the context size changes, so the
         # run uses one size, big enough for its longest prompt (answers are unaffected).
-        run_num_ctx = max(estimate_num_ctx(r["prompt"]) for r in respondents)
+        # It depends on the longest input, which Ollama measures below (_choose_window).
+        thinks = bool(model_info.get("thinking")) and think_sent is not False
+        model_max = model_info.get("max_context") or 0
         # Speed: small models answer several respondents at once; rows are still saved in order.
         parallel = ollama_parallel_requests(data.model_name)
-        run_settings.update(num_ctx=run_num_ctx, parallel=parallel)
+        run_settings.update(parallel=parallel)
         # At temperature 0 the model gives the same text every time, so a retry can't fix an
         # invalid answer: keep the first answer and move on.
         max_retries = 1 if float(data.temperature) == 0 else 5
@@ -1368,12 +1431,58 @@ def run_generation_job(job_id: str, data: GenerateRequest):
         def _stopped():
             return bool(JOBS.get(job_id, {}).get("stop_requested"))
 
+        def _choose_window():
+            """Let the model read the longest input once: gives its exact size and the window for the run."""
+            _WORKER.requests = run_requests
+            longest = max(respondents, key=lambda r: estimate_tokens(r["prompt"], len(r["images"] or {})))
+            guess = estimate_tokens(longest["prompt"], len(longest["images"] or {}))
+            first_window = plan_context_window(data.context_window, guess, model_max, thinks)[0]
+            fitted = True
+            try:
+                call_ollama(data.model_name, longest["prompt"], 0, images=longest["images"], num_ctx=first_window,
+                            think=think_sent, num_predict=1)
+                size = _WORKER.input_tokens
+                if size is not None and size < len(longest["prompt"].split()):
+                    size = None   # an Ollama that cut it anyway: go by the estimate
+            except InputTooLong as ex:
+                size, fitted = ex.tokens, False
+            window, note = plan_context_window(data.context_window, size or guess, model_max, thinks)
+            if window < (size or guess) + 100 or (not fitted and window <= first_window):
+                shown = f"{size:,}" if size else f"more than {first_window:,}"
+                if model_max and window >= model_max:
+                    raise RuntimeError(
+                        f"Your longest input is {shown} tokens, but {data.model_name} can hold at most {model_max:,} "
+                        f"tokens for the input, thinking and answer together, so the run was not started. Shorten the "
+                        f"stimuli, personas or instructions, or choose a model with a larger context window.")
+                limit = f" (this model allows up to {model_max:,})" if model_max else ""
+                raise RuntimeError(
+                    f"Your context window is {window:,} tokens, but your longest input is {shown} tokens and the model "
+                    f"also needs room to answer, so the run was not started. Choose a larger context window in LLM "
+                    f"Setup{limit}.")
+            return window, note, size
+
         def _respond(r):
             if _stopped() or halt.is_set():
                 return None
             _WORKER.requests = run_requests
             start_time = time.time()
-            result = get_valid_response_with_retries(
+            try:
+                result = _ask(r)
+                read = _WORKER.input_tokens
+                if read is None:
+                    status = "Not reported by Ollama"
+                elif read < len(r["prompt"].split()):   # a word is at least one token: part of it was dropped
+                    status = "Cut off: the model read only part of the input"
+                else:
+                    status = "Complete"
+            except InputTooLong as ex:   # longer than the input that was measured (rare): only this respondent
+                names = [f"Q{q.question_number}" for q in r["questions"]]
+                result = {}, "error", names, 1, "(input too long: not sent to the model)", ""
+                read, status = ex.tokens, "Too long: not sent to the model"
+            return result, round(time.time() - start_time, 3), status, read
+
+        def _ask(r):
+            return get_valid_response_with_retries(
                 data.model_name,
                 r["prompt"],
                 data.temperature,
@@ -1388,10 +1497,22 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 think=think_sent,
                 with_thinking=True,
             )
-            return result, round(time.time() - start_time, 3)
 
         executor = ThreadPoolExecutor(max_workers=parallel)
         try:
+            choosing = executor.submit(_choose_window)
+            while not choosing.done() and not _stopped():
+                wait_for_futures([choosing], timeout=0.3)
+            if _stopped():
+                run_requests.cancel()
+                _stop_now(0)
+                return
+            if choosing.exception() is not None:
+                csv_path.unlink(missing_ok=True)
+                raise choosing.exception()
+            run_num_ctx, window_note, longest_input = choosing.result()
+            run_settings.update(num_ctx=run_num_ctx, window_note=window_note, longest_input=longest_input)
+
             futures = [executor.submit(_respond, r) for r in respondents]
             last_done_time = job_start_time
             completed, failure = 0, None
@@ -1413,7 +1534,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 outcome = future.result()
                 if outcome is None:   # the run ended before this respondent started
                     continue
-                (answers, validation, invalid_questions, retry_count, raw_response, raw_thinking), seconds_taken = outcome
+                (answers, validation, invalid_questions, retry_count, raw_response, raw_thinking), seconds_taken, input_status, input_tokens = outcome
 
                 respondent_id = r["respondent_id"]
                 condition_number = r["condition_number"]
@@ -1468,6 +1589,8 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                     "prompt": prompt,
                     "prompt_words": prompt_words,
                     "num_ctx_used": run_num_ctx,
+                    "input_status": input_status,
+                    "input_tokens": input_tokens if input_tokens is not None else "",
                     "raw_response": str(raw_response).replace("\n", " | "),
                     "reasoning_effort": reasoning_text,
                     # Evidence from the model's own reply: did it actually return any thinking?
@@ -3368,9 +3491,16 @@ if __name__ == "__main__":
             callback(any(model_name_matches(model_name, n) for n in names))
         Thread(target=run, daemon=True).start()
 
+    _install_busy = [False]   # a download is running: its progress stays visible whatever else is selected
+
+    def _selected_model():
+        val = t2_var.get()
+        return t2_ov.get().strip() if val == "Other Model" else val
+
     def on_t2_select(e=None):
         val = t2_var.get()
-        t2_pf.grid_remove()
+        if not _install_busy[0]:
+            t2_pf.grid_remove()
         t2_stat.clear()
         t2_badge.grid_remove()
         if val == "Other Model":
@@ -3389,20 +3519,20 @@ if __name__ == "__main__":
                     t2_stat.set("success",
                                 f"{val} is ready. You can now generate synthetic responses on SEDG.",
                                 link="↗  Open SEDG at synthstudy.vercel.app", url="https://synthstudy.vercel.app")
-                    t2_btn.config(text="Reinstall")
+                    if not _install_busy[0]:
+                        t2_btn.config(text="Reinstall")
                 else:
                     if sz:
                         t2_badge.set("neutral", f"Download size: {sz}"); t2_badge.grid()
                     else:
                         t2_badge.grid_remove()
                     t2_stat.clear()
-                    t2_btn.config(text="Install Model")
+                    if not _install_busy[0]:
+                        t2_btn.config(text="Install Model")
             root.after(0, u)
         _check_installed_async(val, on_installed)
 
     t2_cb.bind("<<ComboboxSelected>>", on_t2_select)
-
-    _install_busy = [False]   # a download is running: the website's button must not change the chosen model
 
     def _open_install(model):
         """Website button: bring the window to the front at Install Model with this model chosen."""
@@ -3438,16 +3568,18 @@ if __name__ == "__main__":
         _clear_suggestions()
         t2_stat.clear()
         t2_pf.grid()
-        t2_pg["value"] = 0; t2_pl.config(text="")
+        t2_pg["value"] = 0; t2_pl.config(text=f"Installing {model}")
+
+        def say(text):   # always names the model being installed: another one may be selected meanwhile
+            t2_pl.config(text=f"Installing {model}  ·  {text}" if text else f"Installing {model}")
 
         def on_p(status, total, completed):
             def u():
                 if total and completed:
                     t2_pg["value"] = int(completed / total * 100)
-                    t2_pl.config(text=f"{status}  ·  "
-                                      f"{completed/1024**2:.0f} / {total/1024**2:.0f} MB")
+                    say(f"{status}  ·  {completed/1024**2:.0f} / {total/1024**2:.0f} MB")
                 else:
-                    t2_pl.config(text=status)
+                    say(status)
             root.after(0, u)
 
         def on_done():
@@ -3456,13 +3588,16 @@ if __name__ == "__main__":
                 t2_stat.set("success", f"{model} is ready to use.",
                             link="↗  Open SEDG at synthstudy.vercel.app", url="https://synthstudy.vercel.app")
                 _install_busy[0] = False; t2_btn.config(state="normal", text="Install Model")
-                t2_badge.set("success", "Installed", icon="check"); t2_badge.grid()
+                if _selected_model() == model:
+                    t2_badge.set("success", "Installed", icon="check"); t2_badge.grid()
+                else:   # another model is selected: its own size label stays
+                    t2_pf.grid_remove()
                 refresh_t3()   # show the new model in Manage Models
             root.after(0, u)
 
         def on_err(msg, suggestions=None):
             def u():
-                t2_stat.set("error", "Error:", msg)
+                t2_stat.set("error", "Error:" if _selected_model() == model else f"{model} was not installed:", msg)
                 _show_suggestions(suggestions)
                 t2_pf.grid_remove()
                 _install_busy[0] = False; t2_btn.config(state="normal", text="Install Model")
@@ -3479,10 +3614,10 @@ if __name__ == "__main__":
 
         def run():
             # Ensure Ollama is running before pulling
-            root.after(0, lambda: t2_pl.config(text="Checking Ollama…"))
+            root.after(0, lambda: say("Checking Ollama…"))
             if not _ensure_ollama_running():
                 on_err("Ollama is not running. Validate setup in tab 1 first."); return
-            root.after(0, lambda: t2_pl.config(text="Connecting to Ollama…"))
+            root.after(0, lambda: say("Connecting to Ollama…"))
             try:
                 resp = requests.post(f"{OLLAMA_BASE}/api/pull",
                                      json={"name": model}, stream=True, timeout=None)
@@ -3492,7 +3627,7 @@ if __name__ == "__main__":
                         # Ollama reports a failed download (e.g. a misspelled name) as an
                         # "error" line inside an HTTP 200 reply, so check every line
                         if d.get("error"):
-                            root.after(0, lambda: t2_pl.config(text="Checking which versions are available…"))
+                            root.after(0, lambda: say("Checking which versions are available…"))
                             hf_help = huggingface_tag_help(model, d["error"])
                             if hf_help:
                                 on_err(*hf_help)

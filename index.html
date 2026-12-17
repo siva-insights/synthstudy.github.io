@@ -1473,7 +1473,7 @@
                 </span>
               </span>
             </label>
-            <select id="localThinking" name="localThinking" onchange="updateInputEstimate()"></select>
+            <select id="localThinking" name="localThinking" onchange="updateInputEstimate(); updateContextWindowNote();"></select>
             <div id="localThinkingNote" class="model-capability-info"></div>
           </div>
           <div class="helper-buttons inline-actions">
@@ -1481,6 +1481,29 @@
           </div>
 
           <div id="helperStatus" class="note" role="status"></div>
+
+          <!-- Context window: shown once Validate Setup has confirmed the model (the helper reports its maximum) -->
+          <div id="contextWindowSection" class="field local-thinking-field" hidden>
+            <label for="contextWindow">Context window:
+              <span class="tooltip">?
+                <span class="tooltip-text">
+                  The space the model has for one respondent: <strong>input tokens + thinking + output</strong>. By default SEDG multiplies the
+                  tokens of your longest input: <strong>×2</strong> without thinking (at least 8,000), <strong>×4</strong> with thinking (at least
+                  16,000). You can change it if needed. <strong>Enter manually</strong>: any number up to the model's maximum.
+                  <strong>Maximum</strong>: the most this model supports. A larger window can make generation slower, because it uses more memory.
+                  It does not improve answers once everything fits.
+                </span>
+              </span>
+            </label>
+            <select id="contextWindow" name="contextWindow" onchange="_contextWindowTouched = true; updateContextWindowNote()">
+              <option value="x2">×2 of the input tokens</option>
+              <option value="x4">×4 of the input tokens</option>
+              <option value="manual">Enter manually</option>
+              <option value="max">Maximum context window</option>
+            </select>
+            <input type="number" id="contextWindowTokens" name="contextWindowTokens" class="other-model-input" min="1" step="1" inputmode="numeric" placeholder="Number of tokens, e.g. 20000" aria-label="Context window in tokens" oninput="updateContextWindowNote()" hidden>
+            <div id="contextWindowNote" class="model-capability-info" role="status"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -2453,6 +2476,7 @@ Important rules:
       const seq = ++_localThinkingSeq;
       const memoryNote = document.getElementById("localMemoryNote");
       memoryNote.textContent = "";
+      updateContextWindowNote();
       updateLocalInstallPrompt();
       if (!isLocal || !model) { section.hidden = true; return; }
       let info = null;
@@ -2479,6 +2503,7 @@ Important rules:
         : info.think_levels ? "Sets how much this model thinks before answering."
         : "Off answers directly, which is usually much faster.";
       section.hidden = false;
+      updateContextWindowNote();
       updateInputEstimate();
     }
 
@@ -2496,6 +2521,103 @@ Important rules:
         if (response.ok) problem = localMemoryProblem(model, await response.json());
       } catch (_) { /* helper not running: the run itself reports that */ }
       return !problem || confirm(`${problem}\n\nRun it anyway?`);
+    }
+
+    // ── Context window (local models) ────────────────────────────────────────
+    // Same numbers as CONTEXT_FACTORS in backend/app.py. The helper measures the real input tokens before a run;
+    // what is shown here is an estimate from the words.
+    const CONTEXT_FACTORS = { x2: { factor: 2, min: 8000 }, x4: { factor: 4, min: 16000 } };
+    const LOCAL_TOKENS_PER_WORD = 1.33;
+    let _contextWindowModel = "";        // the model Validate Setup confirmed, with its maximum
+    let _contextWindowMax = 0;
+    let _contextWindowTouched = false;   // the user chose a setting: don't switch it with the Reasoning setting
+    let _pendingContextWindow = null;    // from a loaded Study Info file, applied when the model is validated
+    let _longestInputWords = 0;
+
+    function defaultContextWindow() {
+      const section = document.getElementById("localThinkingSection"), select = document.getElementById("localThinking");
+      return !section.hidden && !select.disabled && select.value && select.value !== "off" ? "x4" : "x2";
+    }
+
+    function showContextWindow(model, info) {
+      const select = document.getElementById("contextWindow");
+      if (!info?.max_context) { hideContextWindow(); return; }   // older helper: it chooses the window by itself
+      if (_contextWindowModel !== model) _contextWindowTouched = false;
+      _contextWindowModel = model;
+      _contextWindowMax = info.max_context;
+      select.querySelector('option[value="max"]').textContent = `Maximum context window (${_contextWindowMax.toLocaleString()})`;
+      if (_pendingContextWindow) {
+        const manual = /^\d+$/.test(_pendingContextWindow);
+        select.value = manual ? "manual" : _pendingContextWindow;
+        if (manual) document.getElementById("contextWindowTokens").value = _pendingContextWindow;
+        _contextWindowTouched = true;
+        _pendingContextWindow = null;
+      }
+      document.getElementById("contextWindowSection").hidden = false;
+      updateContextWindowNote();
+    }
+
+    function hideContextWindow() {
+      _contextWindowModel = ""; _contextWindowMax = 0;
+      document.getElementById("contextWindowSection").hidden = true;
+    }
+
+    // Tokens the chosen setting gives for this study (estimate), or null when a typed number is missing
+    function contextWindowTokens(inputTokens) {
+      const setting = document.getElementById("contextWindow").value;
+      if (setting === "max") return _contextWindowMax;
+      if (setting === "manual") return parseInt(document.getElementById("contextWindowTokens").value) || null;
+      const { factor, min } = CONTEXT_FACTORS[setting];
+      return Math.min(Math.max(inputTokens * factor, min), _contextWindowMax);
+    }
+
+    // What has to be corrected before a run; "" when the setting is fine or not shown
+    function getContextWindowProblem() {
+      if (document.getElementById("contextWindowSection").hidden || document.getElementById("contextWindow").value !== "manual") return "";
+      const raw = document.getElementById("contextWindowTokens").value.trim(), tokens = Number(raw);
+      if (!raw || !Number.isInteger(tokens) || tokens < 1) return "Enter the context window as a whole number of tokens.";
+      if (tokens > _contextWindowMax) return `The context window can be at most ${_contextWindowMax.toLocaleString()} tokens for this model.`;
+      return "";
+    }
+
+    function updateContextWindowNote() {
+      const section = document.getElementById("contextWindowSection");
+      if (section.hidden) return;
+      if (getLocalModelName() !== _contextWindowModel) { hideContextWindow(); return; }   // another model: validate it first
+      const select = document.getElementById("contextWindow"), note = document.getElementById("contextWindowNote");
+      const usual = defaultContextWindow();
+      if (!_contextWindowTouched) select.value = usual;
+      for (const key of ["x2", "x4"]) {
+        select.querySelector(`option[value="${key}"]`).textContent = `×${CONTEXT_FACTORS[key].factor} of the input tokens${key === usual ? " (default)" : ""}`;
+      }
+      const field = document.getElementById("contextWindowTokens"), setting = select.value;
+      field.hidden = setting !== "manual";
+      field.max = _contextWindowMax;
+      const input = Math.round(_longestInputWords * LOCAL_TOKENS_PER_WORD), problem = getContextWindowProblem(), size = contextWindowTokens(input);
+      field.classList.toggle("input-invalid", !!problem);
+      let text = problem, warn = !!problem;
+      if (!problem) {
+        const factor = CONTEXT_FACTORS[setting];
+        text = `${factor ? "About " : ""}${size.toLocaleString()} tokens${factor && input * factor.factor < factor.min && size === factor.min ? " (the minimum, as your input is short)" : ""}. `
+          + `Your longest input is about ${input.toLocaleString()} tokens; it is counted exactly when the run starts. This model allows up to ${_contextWindowMax.toLocaleString()}.`;
+        if (input + 100 > size) { warn = true; text += size >= _contextWindowMax ? " ⚠ Your input may be too long for this model." : " ⚠ This is too small for your input."; }
+        else if (size > 32768) { warn = true; text += " ⚠ A window this large needs a lot of memory and can make generation much slower."; }
+      }
+      note.textContent = text;
+      note.classList.toggle("warn", warn);
+    }
+
+    // Sent to the helper: "x2", "x4", "max", a number, or null (not validated / older helper: the helper's default)
+    function getContextWindowValue() {
+      if (document.getElementById("contextWindowSection").hidden || getLocalModelName() !== _contextWindowModel) return null;
+      const setting = document.getElementById("contextWindow").value;
+      return setting === "manual" ? parseInt(document.getElementById("contextWindowTokens").value) : setting;
+    }
+
+    function getContextWindowLabel() {
+      if (document.querySelector('input[name="llmProviderType"]:checked')?.value !== "local") return "Not applicable (cloud model)";
+      const value = getContextWindowValue();
+      return value === null ? "Default" : { x2: "x2 of the input tokens", x4: "x4 of the input tokens", max: "Maximum" }[value] || `${value} tokens`;
     }
 
     // Value sent to the helper as "think": true / false / a level, or null when there is no setting
@@ -3252,8 +3374,12 @@ Important rules:
         statusBox.innerHTML = `
           ✅ Setup complete. OLSEDG Helper is running, Ollama is available, and <b>${escapeHTML(modelName)}</b> is ready to use.${ollamaUpdateNote(modelData)}
         `;
-        updateLocalThinkingOptions();
+        await updateLocalThinkingOptions();
         refreshInstalledLocalModels(true);
+        try {
+          const infoResponse = await fetch(`http://localhost:8000/model-info/${encodeURIComponent(modelName)}`);
+          if (infoResponse.ok && getLocalModelName() === modelName) showContextWindow(modelName, await infoResponse.json());
+        } catch (_) { /* older helper: no context window setting */ }
     
       } catch (error) {
         statusBox.innerHTML = `
@@ -3845,6 +3971,8 @@ Important rules:
       }
 
       if (seq !== _estimateSeq) return;
+      _longestInputWords = maxConditionWords;
+      updateContextWindowNote();
       const wordFactor = getCostFactor("costTokensPerWord");
       const approxTokens = Math.round(totalPromptWords * wordFactor);
       const tokenNote = `(text only: sum of actual prompt words × ${wordFactor}; images, audio and video are in the cost estimate below for cloud models)`;
@@ -5386,6 +5514,9 @@ Important rules:
             else if (key === "Number of Images")   config.imageCount = parseInt(val) || 0;
             else if (key === "Number of Audio Files") config.audioCount = parseInt(val) || 0;
             else if (key === "Number of Videos")   config.videoCount = parseInt(val) || 0;
+            else if (key === "Context Window") {
+              config.contextWindow = /^x[24]\b/.test(val) ? val.slice(0, 2) : val === "Maximum" ? "max" : (/^(\d+) tokens$/.exec(val)?.[1] || "");
+            }
             else if (key === "Reasoning Effort") {
               // Local thinking switch ("On (model default)" / "Off") is kept apart from the cloud levels
               if (/^(On \(model default\)|Off)$/.test(val)) {
@@ -5524,6 +5655,10 @@ Important rules:
         _pendingLocalThinking = config.localThinking || config.reasoningEffort || null;
         scheduleLocalThinkingCheck(0);
       }
+
+      // Applied when the local model is validated (right away if it already is)
+      _pendingContextWindow = config.contextWindow || null;
+      if (_contextWindowModel) showContextWindow(_contextWindowModel, { max_context: _contextWindowMax });
 
       const personaSel = document.getElementById("personaSelection");
       const datasetSel = document.getElementById("predefinedPersonaDataset");
@@ -5697,6 +5832,7 @@ Important rules:
         new Paragraph({ text: `Number of Images: ${imageCount}` }),
         new Paragraph({ text: `Number of Audio Files: ${getMediaCount("audio")}` }),
         new Paragraph({ text: `Number of Videos: ${getMediaCount("video")}` }),
+        new Paragraph({ text: `Context Window: ${getContextWindowLabel()}` }),
         new Paragraph({ text: `Reasoning Effort: ${getSelectedReasoningEffortLabel() || getLocalThinkingLabel() || "Not applicable (local model)"}` }),
 
         new Paragraph({ text: "Generic Instruction for LLM Input", heading: HeadingLevel.HEADING_2 }),
@@ -6078,6 +6214,13 @@ Important rules:
         return;
       }
 
+      const contextProblem = getContextWindowProblem();
+      if (contextProblem) {
+        alert(`${contextProblem} (LLM Setup → Context window)`);
+        document.getElementById("contextWindowTokens").focus();
+        return;
+      }
+
       if (!(await confirmLocalModelFits(localModelName))) return;
 
       updateTotalSamples();
@@ -6217,7 +6360,8 @@ Important rules:
         custom_personas: customPersonas,
         images: Object.keys(imagesPayload).length > 0 ? imagesPayload : null,
         seed: getSeed(),
-        think: getLocalThinkValue()
+        think: getLocalThinkValue(),
+        context_window: getContextWindowValue()
       });
       addLog(`Payload built — size: ${(payloadBody.length / 1024).toFixed(1)} KB`);
 
