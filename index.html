@@ -3,8 +3,62 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Synthetic Experimental Data Generator</title>
+  <title>Synthetic Experimental Data Generator (SEDG)</title>
   <meta name="description" content="SEDG helps behavioral researchers generate synthetic participant responses with local and cloud LLMs, so stimuli, survey items and predictions can be piloted before human-subject data collection.">
+  <!-- For search engines and link previews (nothing here is shown on the page) -->
+  <link rel="canonical" href="https://synthstudy.vercel.app/">
+  <meta name="robots" content="index, follow">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="SEDG">
+  <meta property="og:title" content="Synthetic Experimental Data Generator (SEDG)">
+  <meta property="og:description" content="Generate synthetic participant responses with local or cloud LLMs to pilot stimuli, survey items and predictions before human-subject data collection. Free and open source.">
+  <meta property="og:url" content="https://synthstudy.vercel.app/">
+  <meta property="og:image" content="https://synthstudy.vercel.app/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="SEDG logo and the words: Synthetic Experimental Data Generator">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Synthetic Experimental Data Generator (SEDG)">
+  <meta name="twitter:description" content="Generate synthetic participant responses with local or cloud LLMs to pilot stimuli, survey items and predictions before human-subject data collection. Free and open source.">
+  <meta name="twitter:image" content="https://synthstudy.vercel.app/og-image.png">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Synthetic Experimental Data Generator (SEDG)",
+  "alternateName": [
+    "SEDG",
+    "Synthetic Experimental Data Generator"
+  ],
+  "url": "https://synthstudy.vercel.app/",
+  "description": "Free, open-source web tool that generates synthetic survey responses with large language models, so researchers can pilot behavioral experiments before collecting data from people. Works with OpenAI, Gemini, Claude, OpenRouter or a local model through Ollama.",
+  "applicationCategory": "ScientificApplication",
+  "applicationSubCategory": "Behavioral research",
+  "operatingSystem": "Web, macOS, Windows",
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "license": "https://opensource.org/licenses/MIT",
+  "sameAs": "https://github.com/siva-insights/synthstudy.github.io",
+  "image": "https://synthstudy.vercel.app/og-image.png",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "Siva Shanmugam Mariappan",
+      "sameAs": "https://orcid.org/0000-0001-8200-3579"
+    },
+    {
+      "@type": "Person",
+      "name": "Ashwin Malshe",
+      "sameAs": "https://orcid.org/0000-0002-3429-4268"
+    }
+  ],
+  "keywords": "synthetic data, synthetic survey respondents, large language models, behavioral experiments, survey pretesting, personas, digital twins, Ollama"
+}
+  </script>
   <meta name="theme-color" content="#ffffff">
   <meta name="color-scheme" content="light">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232346c4'/%3E%3Ccircle cx='12.5' cy='13' r='4.2' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='19.5' cy='13' r='4.2' fill='none' stroke='%23b9cbf5' stroke-width='2'/%3E%3Cpath d='M6.5 24.5c1.2-3.2 3.4-4.8 6-4.8s4.8 1.6 6 4.8' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M19.5 19.7c2.6 0 4.8 1.6 6 4.8' fill='none' stroke='%23b9cbf5' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
