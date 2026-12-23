@@ -571,8 +571,10 @@ Please provide a text response within the allowed word count.
             min_code = q.scale_start
             max_code = q.scale_start + len(q.scale_points) - 1
 
+            # Only labelled points, as in the website's cloud prompt (buildEmbeddedQuestionText in index.html): the
+            # range above already gives the ends, and a 0-100 slider would otherwise add 99 empty "37 = " lines
             scale_text = "\n".join(
-                [f"{q.scale_start + i} = {label}" for i, label in enumerate(q.scale_points)]
+                [f"{q.scale_start + i} = {label}" for i, label in enumerate(q.scale_points) if label.strip()]
             )
 
             if q.scale_type == "continuous":

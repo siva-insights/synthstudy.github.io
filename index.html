@@ -1528,7 +1528,7 @@
                 </span>
               </span>
             </label>
-            <select id="localThinking" name="localThinking" onchange="updateInputEstimate(); updateContextWindowNote();"></select>
+            <select id="localThinking" name="localThinking" onchange="onLocalThinkingChosen(); updateInputEstimate(); updateContextWindowNote();"></select>
             <div id="localThinkingNote" class="model-capability-info"></div>
           </div>
           <div class="helper-buttons inline-actions">
@@ -2515,6 +2515,25 @@ Important rules:
     let _localThinkingSeq = 0;
     let _localThinkingTimer = null;
     let _pendingLocalThinking = null;   // from a loaded Study Info file, applied once the options exist
+    let _localThinkingTouched = false;  // the user chose a setting: a Study Info file loaded later doesn't change it
+    let _fileLocalThinking = null;      // what the loaded Study Info file says, for the note under the menu
+    let _localThinkingHint = "";        // the usual text of that note
+
+    function onLocalThinkingChosen() {
+      _localThinkingTouched = true;
+      _pendingLocalThinking = _fileLocalThinking = null;
+      showLocalThinkingNote();
+    }
+
+    // The usual hint, plus what a loaded Study Info file did to this setting (never changed or ignored silently)
+    function showLocalThinkingNote() {
+      const select = document.getElementById("localThinking");
+      const fileOption = [...select.options].find(option => option.value && option.value === _fileLocalThinking);
+      const fileNote = !fileOption || (fileOption.selected && _localThinkingTouched) ? ""
+        : fileOption.selected ? ` Set to "${fileOption.text}" by the Study Info file you loaded.`
+        : ` The Study Info file you loaded says "${fileOption.text}"; your own choice was kept.`;
+      document.getElementById("localThinkingNote").textContent = _localThinkingHint + fileNote;
+    }
 
     function scheduleLocalThinkingCheck(delay = 500) {
       clearTimeout(_localThinkingTimer);
@@ -2524,7 +2543,6 @@ Important rules:
     async function updateLocalThinkingOptions() {
       const section = document.getElementById("localThinkingSection");
       const select = document.getElementById("localThinking");
-      const note = document.getElementById("localThinkingNote");
       if (!section || !select) return;
       const isLocal = document.querySelector('input[name="llmProviderType"]:checked')?.value === "local";
       const model = getLocalModelName();
@@ -2552,11 +2570,15 @@ Important rules:
       select.innerHTML = options.map(([value, text]) => `<option value="${value}">${text}</option>`).join("");
       select.disabled = !info.thinking;
       if (options.some(([value]) => value === previous)) select.value = previous;
-      else if (info.think_levels) select.value = "medium";
+      else {   // this model doesn't have the chosen setting: what it shows now is a default, not the user's choice
+        _localThinkingTouched = false;
+        if (info.think_levels) select.value = "medium";
+      }
       _pendingLocalThinking = null;
-      note.textContent = !info.thinking ? `${model} answers directly; it has no thinking mode.`
+      _localThinkingHint = !info.thinking ? `${model} answers directly; it has no thinking mode.`
         : info.think_levels ? "Sets how much this model thinks before answering."
         : "Off answers directly, which is usually much faster.";
+      showLocalThinkingNote();
       section.hidden = false;
       updateContextWindowNote();
       updateInputEstimate();
@@ -5716,7 +5738,9 @@ Important rules:
       if (config.reasoningEffort !== undefined) {
         _pendingReasoningEffort = config.reasoningEffort;
         updateReasoningEffortOptions();
-        _pendingLocalThinking = config.localThinking || config.reasoningEffort || null;
+        // Local model: a setting the user chose before loading the file is kept (the note under the menu says so)
+        _fileLocalThinking = config.localThinking || config.reasoningEffort || null;
+        _pendingLocalThinking = _localThinkingTouched ? null : _fileLocalThinking;
         scheduleLocalThinkingCheck(0);
       }
 
@@ -9006,7 +9030,8 @@ APP LAYOUT (top to bottom)
    "Optimize for Prompt Caching" (on by default for any persona source with a cloud model: moves the persona to the
    end of the prompt so the shared part is cached, cutting input cost; the Generic Instruction box then shows the
    persona at the end, which is the exact order sent. If {persona} is moved away from the end, caching stops working).
-   "Load Study Config" restores a study from a "Download Study Info" Word file, including images. Audio and video
+   "Load Study Config" restores a study from a "Download Study Info" Word file, including images. For local models it
+   also restores Reasoning (thinking), unless the user already chose that setting; the note under it says which. Audio and video
    can't be stored in Word: the file records their name, size, length and fingerprint, and the user uploads them again.
 3. Conditions: a name and stimuli text per condition. Put {Q1}, {Q2}… where each question should appear and
    {Image1}, {Image2}… where uploaded images go. "No. of Images" + "Upload Image N" add shared images; "No. of Audio
