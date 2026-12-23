@@ -10,7 +10,7 @@ SEDG helps behavioral researchers generate synthetic participant responses for e
 
 You describe an experiment: the conditions, the stimuli, and the questions. SEDG asks a large language model (LLM) to answer as many separate survey respondents, checks every answer, and gives you an Excel file with one row per respondent.
 
-- **Models:** OpenAI, Google Gemini, Anthropic Claude and OpenRouter with your own API key, or local models through Ollama.
+- **Models:** OpenAI, Google Gemini, Anthropic Claude and OpenRouter with your own API key, or local models through Ollama or another engine such as Splash, Atomic Chat or LM Studio.
 - **Respondents:** published persona datasets (Twin-2K-500, NVIDIA Nemotron-Personas-USA, PersonaHub), your own Excel sheet of personas, or no persona.
 - **Stimuli:** text and images. Audio and video also work with cloud models that accept them.
 - **Questions:** whole-number scales, decimal scales, or open text.
@@ -20,7 +20,7 @@ You describe an experiment: the conditions, the stimuli, and the questions. SEDG
 
 | | Cloud | Local (OLSEDG) |
 |---|---|---|
-| Where the model runs | On the provider's servers | On your own computer, through Ollama |
+| Where the model runs | On the provider's servers | On your own computer, through Ollama or [another engine](#use-another-local-engine) |
 | What you need | A browser and an API key | The OLSEDG Helper app, Ollama, and a downloaded model |
 | Cost | The provider bills you | Free |
 | Study materials | Sent to the provider | Stay on your computer |
@@ -71,9 +71,9 @@ Finished responses are kept and downloaded when:
 - 10 respondents in a row get no answer at all
 - a cloud model refuses the input because it is too long
 - the free OpenRouter requests for the day are used up
-- Ollama reports an error during a local run
+- Ollama or your other local engine reports an error during a run
 
-Input that is too long is never shortened by SEDG. For local models, the helper measures the longest input first and does not start if it cannot fit. You can set the context window after **Validate Setup**.
+Input that is too long is never shortened by SEDG. For local models, the helper measures the longest input first and does not start if it cannot fit. With Ollama, you can set the context window after **Validate Setup**.
 
 You can also press Stop at any time. If the browser tab closes during a cloud run, SEDG offers the finished responses when you open it again in the same browser (kept for 7 days).
 
@@ -101,7 +101,7 @@ SEDG is free. With cloud models you pay the provider for input and output tokens
 ## Where your data goes
 
 - **Cloud models:** your browser sends the prompts and files directly to the provider you chose. Your API key is used only for those requests, and SEDG does not save it.
-- **Local models:** prompts go only to Ollama on your own computer.
+- **Local models:** prompts go only to Ollama, or the engine you chose, on your own computer. The helper refuses addresses on other computers. (Some engine apps can also offer cloud models. If you pick one of those, that app sends your prompts to its provider.)
 - **Unfinished cloud runs:** finished responses are kept in your own browser for up to 7 days, then removed.
 - **SEDG's own records:** page statistics and usage counts, such as the number of responses generated. They do not include study materials or responses. Comments you post under Community are public.
 - **SEDG Helper (the chat on the page):** runs on your own API key or OpenRouter account. It sends your question, the settings, the error on screen, and the run log, but not your API key, study name, stimuli, questions or personas. Anything you type in the chat is sent.
@@ -114,7 +114,7 @@ Synthetic responses are for piloting and pretesting. They are not a substitute f
 
 ## Common questions
 
-**The helper is not found.** Start the OLSEDG Helper, keep port 8000 free, and use Chrome, Edge or Firefox.
+**The helper is not found.** Start the OLSEDG Helper, use Chrome, Edge or Firefox, and allow the connection if the browser asks about your local network. The helper uses port 8000, or 8017 or 8027 if another program has it.
 
 **A local model is slow.** It may be too large for your graphics memory. Try a smaller one from the recommended lightweight models.
 
@@ -124,12 +124,31 @@ Synthetic responses are for piloting and pretesting. They are not a substitute f
 
 ## Install the OLSEDG Helper (local models)
 
-1. Install [Ollama](https://ollama.com/).
+1. Install [Ollama](https://ollama.com/), or [use another local engine](#use-another-local-engine).
 2. Download the OLSEDG Helper for macOS or Windows from the website or from [GitHub Releases](https://github.com/siva-insights/synthstudy.github.io/releases).
 3. Open it and install a model under **Install Model**.
 4. Keep the helper open while you generate responses. Its **Update** button installs new versions.
 
 Output files are saved in your Downloads folder.
+
+### Use another local engine
+
+Ollama is the default, but any engine on your computer with an OpenAI-style API works. Under **LLM Setup > Run the model with**, choose Splash, Atomic Chat, LM Studio, llama.cpp or another one. You still need the OLSEDG Helper, but not Ollama.
+
+1. Load a model in the engine, with a context window that fits your longest input plus the answer, and start its local server.
+2. Check the server address on the page, pick a model, and click **Validate Setup**.
+
+| | Ollama | Other engines |
+|---|---|---|
+| Install and remove models | In the helper | In the engine |
+| Context window | Set on the page for each study | Set in the engine. Before a run, the helper checks that the longest input fits and is read in full |
+| Reasoning (thinking) | Set on the page | Set on the page and passed on; not every engine or model follows it. The `thinking_used` column shows what happened |
+| Model details in the output file | Filled in | Often only the model name, so there is a field to type the rest |
+| Respondents at once | Chosen by model size | Your choice (1 by default) |
+
+**Splash** also uses port 8000. If the helper is already open, start Splash on another port: `splash serve --model MODEL --port 8001`.
+
+The same model can answer differently in another engine or at another quantization, so use one engine for a whole study and report it. The output file records it in `provider` and on the `manifest` sheet.
 
 To run the helper from source instead:
 

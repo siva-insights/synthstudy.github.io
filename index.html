@@ -1398,7 +1398,7 @@
                   </span>
                 </span>
               </span>
-              <span class="option-desc">Open models through Ollama and the OLSEDG Helper app.</span>
+              <span class="option-desc">Open models through Ollama or another engine, with the OLSEDG Helper app.</span>
             </span>
             <span class="option-icon" aria-hidden="true"><svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2.5 19.5h19"/></svg></span>
           </label>
@@ -1436,7 +1436,7 @@
           Download OLSEDG Helper
           <span class="tooltip">?
             <span class="tooltip-text">
-              OLSEDG Helper is an app that connects this website to your locally installed Ollama app and open LLM models. It checks whether the selected model is available, manages response generation, tracks progress, and saves outputs directly to your computer. All response generation runs locally.
+              OLSEDG Helper is an app that connects this website to the app that runs open LLM models on your computer (Ollama, or another engine such as Splash, Atomic Chat or LM Studio). It checks whether the selected model is available, manages response generation, tracks progress, and saves outputs directly to your computer. All response generation runs locally.
             </span>
           </span>
         </label>
@@ -1482,6 +1482,66 @@
             <strong>{"helper_running": true}</strong>, the helper is ready.
           </p>
         </details>
+
+        <div class="subsection">
+          <div class="field">
+            <label for="localEngine">Run the model with:
+              <span class="tooltip">?
+                <span class="tooltip-text">
+                  The app that runs the model on your computer. <strong>Ollama</strong> is the default: the OLSEDG Helper installs its models and
+                  sets its context window. With another engine, you load the model and set its context window in that engine. Everything
+                  else works the same. The same model can answer differently in another engine, so use one engine for a whole study.
+                  Some engines also list cloud models; those send your prompts to their provider.
+                </span>
+              </span>
+            </label>
+            <select id="localEngine" name="localEngine" onchange="onLocalEngineChange()">
+              <option value="ollama">Ollama (default)</option>
+              <option value="splash">Splash</option>
+              <option value="atomic">Atomic Chat</option>
+              <option value="lmstudio">LM Studio</option>
+              <option value="llamacpp">llama.cpp</option>
+              <option value="other">Other engine with an OpenAI-style API</option>
+            </select>
+            <div id="localEngineHint" class="model-capability-info"></div>
+          </div>
+          <div id="localServerFields" class="field-grid local-thinking-field" hidden>
+            <div id="localEngineNameField" class="field" hidden>
+              <label for="localEngineName">Name of the engine:</label>
+              <input type="text" id="localEngineName" name="localEngineName" placeholder="e.g. vLLM">
+            </div>
+            <div class="field">
+              <label for="localServerUrl">Server address:</label>
+              <input type="text" id="localServerUrl" name="localServerUrl" placeholder="http://localhost:1234/v1" spellcheck="false" autocomplete="off" oninput="onLocalServerChange()">
+            </div>
+            <div class="field">
+              <label for="localServerKey">API key (only if you set one in the engine):</label>
+              <input type="password" id="localServerKey" name="localServerKey" autocomplete="off" oninput="onLocalServerChange()">
+            </div>
+            <div class="field">
+              <label for="localServerParallel">Respondents at once:
+                <span class="tooltip">?
+                  <span class="tooltip-text">
+                    How many respondents the engine answers at the same time. Each one is still a separate conversation. More can be faster in engines
+                    that work on several requests together, such as Splash, but needs more memory. Start with 1, then compare with 2 or 4.
+                  </span>
+                </span>
+              </label>
+              <select id="localServerParallel" name="localServerParallel">
+                <option value="1">1 (default)</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+                <option value="8">8</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="localServerDetails">Engine version and model details (optional):</label>
+              <input type="text" id="localServerDetails" name="localServerDetails" maxlength="300" placeholder="e.g. Splash 1.9.1, 4-bit (UD-Q4_K_M)">
+              <div class="model-capability-info">Saved in the output file, because most engines don't report these.</div>
+            </div>
+          </div>
+        </div>
 
         <div class="subsection">
           <label for="modelChoice">
@@ -2347,6 +2407,119 @@ Important rules:
         Update it (Ollama menu → Check for Updates, or <a href="https://ollama.com/download" target="_blank" rel="noopener">ollama.com/download</a>) so newer models run smoothly.`;
     }
 
+    // The OLSEDG Helper uses the first free one of these ports: HELPER_PORTS in backend/app.py
+    const HELPER_PORTS = [8000, 8017, 8027];
+    let _helperBase = null;      // e.g. "http://localhost:8000", once it has answered
+
+    // Asks all ports at once and checks who answers: another program (e.g. Splash) may use port 8000. There is no
+    // time limit, because the browser may first ask the user to allow the connection. Throws if there is no helper.
+    async function findHelper() {
+      try {
+        const [base, health] = await Promise.any(HELPER_PORTS.map(async port => {
+          const health = await (await fetch(`http://localhost:${port}/health`)).json();
+          if (!health.helper_running) throw new Error("not the helper");
+          return [`http://localhost:${port}`, health];
+        }));
+        _helperBase = base;
+        return health;
+      } catch (error) {
+        _helperBase = null;
+        throw error;
+      }
+    }
+
+    async function helperFetch(path, options) {
+      if (!_helperBase) await findHelper();
+      try {
+        return await fetch(_helperBase + path, options);
+      } catch (error) {
+        if (error.name === "TypeError") _helperBase = null;   // closed or restarted: look for it again next time
+        throw error;
+      }
+    }
+
+    // ── Local engines ───────────────────────────────────────────────────────
+    // Ollama is the default. The others share one API (OpenAI-style), so the helper only needs their address.
+    // url = where the engine listens unless the user changed it (Splash: see splashPort).
+    const LOCAL_ENGINES = {
+      splash: { name: "Splash" },
+      atomic: { name: "Atomic Chat", url: "http://localhost:1337/v1" },
+      lmstudio: { name: "LM Studio", url: "http://localhost:1234/v1" },
+      llamacpp: { name: "llama.cpp", url: "http://localhost:9931/v1" },
+      other: {}
+    };
+    let _serverModels = {};      // model → what the chosen engine reports about it
+    let _serverModelsUrl = "";   // the address they came from
+    let _serverAddressTimer = null;
+
+    // The chosen engine as the helper needs it, or null for Ollama
+    function getLocalServer() {
+      const engine = LOCAL_ENGINES[document.getElementById("localEngine")?.value];
+      if (!engine) return null;
+      const value = id => document.getElementById(id).value.trim();
+      return { name: engine.name || value("localEngineName") || "Other engine", url: value("localServerUrl"),
+               api_key: value("localServerKey") || null, details: value("localServerDetails") };
+    }
+
+    function localEngineName() { return getLocalServer()?.name || "Ollama"; }
+
+    // Splash and the helper both start on port 8000; whichever comes second needs another one
+    function splashPort() { return _helperBase && !_helperBase.endsWith(":8000") ? 8000 : 8001; }
+
+    async function onLocalEngineChange() {
+      const key = document.getElementById("localEngine").value, engine = LOCAL_ENGINES[key];
+      document.getElementById("localServerFields").hidden = !engine;
+      document.getElementById("localEngineNameField").hidden = key !== "other";
+      document.getElementById("localServerKey").value = "";   // a key belongs to one engine
+      document.getElementById("helperStatus").textContent = "";
+      _serverModels = {};
+      if (engine && !_helperBase) await findHelper().catch(() => {});
+      if (document.getElementById("localEngine").value !== key) return;   // changed again meanwhile
+      document.getElementById("localServerUrl").value = key === "splash" ? `http://localhost:${splashPort()}/v1` : engine?.url || "";
+      document.getElementById("localEngineHint").innerHTML = !engine ? ""
+        : key === "splash" ? (splashPort() === 8001
+            ? "Splash normally uses port 8000, which the OLSEDG Helper is using now. Start Splash on port 8001: <code>splash serve --model MODEL --port 8001</code>"
+            : "Start Splash with the model you want: <code>splash serve --model MODEL</code>")
+        : key === "llamacpp" ? "Start <code>llama-server</code> with the model you want. Older versions use port 8080."
+        : `Open ${escapeHTML(engine.name || "your engine")}, load the model you want, and make sure its local server is on.`;
+      onLocalServerChange(0);
+    }
+
+    // Another address or key: ask the engine for its models again
+    function onLocalServerChange(delay = 700) {
+      clearTimeout(_serverAddressTimer);
+      _serverAddressTimer = setTimeout(() => refreshInstalledLocalModels(true), delay);
+    }
+
+    async function fetchServerModels(server) {
+      const response = await helperFetch("/server-models", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(server)
+      });
+      if (response.status === 404) return { success: false, message: "Your OLSEDG Helper is an older version that only works with Ollama. Click Update in the helper, then try again." };
+      return response.json();
+    }
+
+    function renderServerModelOptions(server, result) {
+      const select = document.getElementById("modelChoice"), note = document.getElementById("localModelsNote");
+      const previous = select.value, models = (result.models || []).filter(model => !/embed/i.test(model.id));
+      const refresh = ' <a href="#" onclick="refreshInstalledLocalModels(true); return false;">Refresh list</a>';
+      if (!result.success && _serverModelsUrl === server.url && Object.keys(_serverModels).length) {   // busy or restarting: keep the choice
+        note.innerHTML = `⚠ ${escapeHTML(result.message)}` + refresh;
+        return;
+      }
+      _serverModelsUrl = server.url;
+      _serverModels = Object.fromEntries(models.map(model => [model.id, model]));
+      _installedLocalModels = null;
+      hideContextWindow();   // Ollama only
+      select.innerHTML = '<option value="">Select a model</option>'
+        + (models.length ? `<optgroup label="Models in ${escapeHTML(server.name)}">${models.map(({ id }) => `<option value="${escapeHTML(id)}">${escapeHTML(id)}</option>`).join("")}</optgroup>` : "");
+      select.value = models.length === 1 ? models[0].id : _serverModels[previous] ? previous : "";
+      updateInputEstimate(); updateModelCapabilityDisplay("modelChoice"); toggleOtherModelInput("modelChoice"); scheduleLocalThinkingCheck(0);
+      note.innerHTML = (!result.success ? `⚠ ${escapeHTML(result.message)}`
+        : !models.length ? `${escapeHTML(server.name)} is running but lists no model. Load one there.`
+        : `${models.length} model${models.length === 1 ? "" : "s"} found in ${escapeHTML(server.name)}.`) + refresh;
+    }
+
     // Local model actually chosen: the typed name when "Other Model" is selected
     function getLocalModelName() {
       const value = document.getElementById("modelChoice")?.value || "";
@@ -2381,9 +2554,16 @@ Important rules:
       if (document.querySelector('input[name="llmProviderType"]:checked')?.value !== "local") return;
       if (!force && Date.now() - _localModelsCheckedAt < 5000) return;
       _localModelsCheckedAt = Date.now();
+      const server = getLocalServer();
+      if (server) {
+        const result = await fetchServerModels(server).catch(() => ({ success: false, message: "The OLSEDG Helper isn't running. Open it, then refresh the list." }));
+        const now = getLocalServer();   // the user may have changed the engine or its address meanwhile
+        if (now && now.url === server.url && now.api_key === server.api_key) renderServerModelOptions(server, result);
+        return;
+      }
       let installed = null;   // null: helper not reachable or Ollama not running
       try {
-        const response = await fetch("http://localhost:8000/check-model/_");
+        const response = await helperFetch("/check-model/_");
         const data = await response.json();
         if (data.ollama_running && Array.isArray(data.installed_models)) {
           _localOllamaVersion = data.ollama_version || "";
@@ -2392,7 +2572,7 @@ Important rules:
             .sort((a, b) => a.localeCompare(b));
         }
       } catch (_) { /* helper not running */ }
-      renderLocalModelOptions(installed);
+      if (!getLocalServer()) renderLocalModelOptions(installed);
     }
 
     function isLocalModelInstalled(name) {
@@ -2412,7 +2592,7 @@ Important rules:
       const isLocal = document.querySelector('input[name="llmProviderType"]:checked')?.value === "local";
       const model = getLocalModelName();
       const light = LOCAL_LIGHT_MODELS[model];
-      const show = isLocal && !!model && !isLocalModelInstalled(model) && (!!light || _installedLocalModels !== null);
+      const show = isLocal && !getLocalServer() && !!model && !isLocalModelInstalled(model) && (!!light || _installedLocalModels !== null);
       if (box.dataset.model !== model || !show) document.getElementById("localInstallResult").textContent = "";
       box.dataset.model = model;
       box.hidden = !show;
@@ -2431,7 +2611,7 @@ Important rules:
       const result = document.getElementById("localInstallResult");
       result.textContent = "Opening the OLSEDG Helper…";
       try {
-        const response = await fetch("http://localhost:8000/open-install", {
+        const response = await helperFetch("/open-install", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model })
         });
         const data = await response.json().catch(() => ({}));
@@ -2553,8 +2733,10 @@ Important rules:
       updateLocalInstallPrompt();
       if (!isLocal || !model) { section.hidden = true; return; }
       let info = null;
+      const server = getLocalServer();
+      if (server) { showServerThinkingOptions(server, model); return; }
       try {
-        const response = await fetch(`http://localhost:8000/model-info/${encodeURIComponent(model)}`);
+        const response = await helperFetch(`/model-info/${encodeURIComponent(model)}`);
         if (response.ok) info = await response.json();
       } catch (_) { /* helper not running, or an older helper without this check */ }
       if (seq !== _localThinkingSeq) return;
@@ -2584,6 +2766,28 @@ Important rules:
       updateInputEstimate();
     }
 
+    // Other engines: few of them say what a model supports, so the menu offers the usual settings and the note says so.
+    // "reasoning" comes from engines that do report it (Splash): { thinks: true / false / null, efforts: ["low", …] }
+    function showServerThinkingOptions(server, model) {
+      const section = document.getElementById("localThinkingSection"), select = document.getElementById("localThinking");
+      const reasoning = _serverModels[model]?.reasoning;
+      const fixed = !!reasoning && !reasoning.efforts?.length && reasoning.thinks !== true;   // nothing to choose
+      const levels = reasoning ? reasoning.efforts || [] : ["low", "medium", "high"];
+      const options = fixed ? [["", reasoning.thinks === false ? "Not available for this model" : "Default (decided by the model)"]]
+        : [["", "Default (nothing sent)"], ["off", "Off"], ...levels.map(level => [level, level[0].toUpperCase() + level.slice(1)])];
+      const previous = _pendingLocalThinking ?? (select.disabled ? "" : select.value);
+      select.innerHTML = options.map(([value, text]) => `<option value="${escapeHTML(value)}">${escapeHTML(text)}</option>`).join("");
+      select.disabled = fixed;
+      if (options.some(([value]) => value === previous)) select.value = previous;
+      else _localThinkingTouched = false;
+      _pendingLocalThinking = null;
+      _localThinkingHint = fixed ? `${server.name} reports no thinking setting for ${model}.`
+        : `Off is usually much faster. ${server.name} passes your choice to the model, but not every model follows it. The downloaded file shows whether the model thought.`;
+      showLocalThinkingNote();
+      section.hidden = false;
+      updateInputEstimate();
+    }
+
     // Installed model that is too big for this computer's memory (the helper compares them); "" when it fits or isn't known
     function localMemoryProblem(model, info) {
       if (!info?.installed || info.fits_memory !== false) return "";
@@ -2592,9 +2796,10 @@ Important rules:
 
     // Asked again right before a run, so nobody waits a long time to find out. True = go ahead.
     async function confirmLocalModelFits(model) {
+      if (getLocalServer()) return true;   // already loaded in the engine
       let problem = "";
       try {
-        const response = await fetch(`http://localhost:8000/model-info/${encodeURIComponent(model)}`, { signal: AbortSignal.timeout(5000) });
+        const response = await helperFetch(`/model-info/${encodeURIComponent(model)}`, { signal: AbortSignal.timeout(5000) });
         if (response.ok) problem = localMemoryProblem(model, await response.json());
       } catch (_) { /* helper not running: the run itself reports that */ }
       return !problem || confirm(`${problem}\n\nRun it anyway?`);
@@ -2693,6 +2898,7 @@ Important rules:
 
     function getContextWindowLabel() {
       if (document.querySelector('input[name="llmProviderType"]:checked')?.value !== "local") return "Not applicable (cloud model)";
+      if (getLocalServer()) return `Set in ${localEngineName()}`;
       const value = getContextWindowValue();
       return value === null ? "Default" : { x2: "x2 of the input tokens", x4: "x4 of the input tokens", max: "Maximum" }[value] || `${value} tokens`;
     }
@@ -3418,18 +3624,23 @@ Important rules:
         return;
       }
 
-      statusBox.innerHTML = "Checking OLSEDG Helper, Ollama, and selected model...";
+      statusBox.textContent = `Checking OLSEDG Helper, ${localEngineName()}, and selected model...`;
     
       try {
-        const healthResponse = await fetch("http://localhost:8000/health");
-        const healthData = await healthResponse.json();
-    
-        if (!healthData.helper_running) {
-          statusBox.innerHTML = "❌ OLSEDG Helper is not responding. Please download and open OLSEDG Helper.";
+        await findHelper();
+        const server = getLocalServer();
+        if (server) {
+          const result = await fetchServerModels(server);
+          renderServerModelOptions(server, result);
+          const found = _serverModels[modelName];
+          statusBox.innerHTML = !result.success ? `❌ OLSEDG Helper is running, but: ${escapeHTML(result.message)}`
+            : !found ? `❌ OLSEDG Helper and ${escapeHTML(server.name)} are running, but <b>${escapeHTML(modelName)}</b> is not in its list. Load it there, then choose it above.`
+            : `✅ Setup complete. OLSEDG Helper and ${escapeHTML(server.name)} are running, and it offers <b>${escapeHTML(modelName)}</b>.<br>
+               Context window: ${found.context ? `${found.context.toLocaleString()} tokens, ` : ""}set in ${escapeHTML(server.name)}. Before a run starts, the helper checks that your longest input fits.`;
           return;
         }
     
-        const modelResponse = await fetch(`http://localhost:8000/check-model/${encodeURIComponent(modelName)}`);
+        const modelResponse = await helperFetch(`/check-model/${encodeURIComponent(modelName)}`);
         const modelData = await modelResponse.json();
     
         if (!modelData.ollama_running) {
@@ -3454,7 +3665,7 @@ Important rules:
         await updateLocalThinkingOptions();
         refreshInstalledLocalModels(true);
         try {
-          const infoResponse = await fetch(`http://localhost:8000/model-info/${encodeURIComponent(modelName)}`);
+          const infoResponse = await helperFetch(`/model-info/${encodeURIComponent(modelName)}`);
           if (infoResponse.ok && getLocalModelName() === modelName) showContextWindow(modelName, await infoResponse.json());
         } catch (_) { /* older helper: no context window setting */ }
     
@@ -3914,6 +4125,8 @@ Important rules:
         "claude-haiku-4-5": { inputWords: 150000, outputWords: 48000 }
       };
 
+      const context = _serverModels[modelName]?.context;   // another local engine that reports its context window
+      if (context) return { inputWords: Math.floor(context / LOCAL_TOKENS_PER_WORD), outputWords: Math.floor(context / LOCAL_TOKENS_PER_WORD) };
       return limits[modelName] || null;
     }
 
@@ -3929,8 +4142,8 @@ Important rules:
       const totalRespondents = conditionCount * sampleCount;
     
       try {
-        const response = await fetch(
-          `http://localhost:8000/estimate-time/${encodeURIComponent(modelName)}/${totalRespondents}`
+        const response = await helperFetch(
+          `/estimate-time/${encodeURIComponent(getLocalServer() ? `${modelName} (${localEngineName()})` : modelName)}/${totalRespondents}`
         );
     
         const data = await response.json();
@@ -5350,7 +5563,7 @@ Important rules:
     }
 
     async function _saveToSEDGOutputs(filename, content_base64) {
-      const resp = await fetch("http://localhost:8000/save-file", {
+      const resp = await helperFetch("/save-file", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filename, content_base64 })
@@ -5883,7 +6096,7 @@ Important rules:
       const personaSelection = document.getElementById("personaSelection")?.value || "default";
 
       const selectedProvider = document.querySelector('input[name="llmProviderType"]:checked');
-      const providerLabel = selectedProvider?.value === "cloud" ? "Run LLM using a Cloud Provider" : "Run LLM in Local Machine";
+      const providerLabel = selectedProvider?.value === "cloud" ? "Run LLM using a Cloud Provider" : `Run LLM in Local Machine (${localEngineName()})`;
       const modelName = getSelectedModelName() || "Not selected";
 
       const personaDataset = PREDEFINED_PERSONA_DATASETS[getSelectedPersonaDatasetKey()];
@@ -6429,6 +6642,7 @@ Important rules:
       }
 
       addLog("Building JSON payload…");
+      const server = getLocalServer();
       const rawImagesData = await getSharedImagesData();
       const imagesPayload = {};
       for (const [idx, img] of Object.entries(rawImagesData)) {
@@ -6449,13 +6663,25 @@ Important rules:
         images: Object.keys(imagesPayload).length > 0 ? imagesPayload : null,
         seed: getSeed(),
         think: getLocalThinkValue(),
-        context_window: getContextWindowValue()
+        context_window: getContextWindowValue(),
+        server: server,
+        parallel_requests: server ? parseInt(document.getElementById("localServerParallel").value) : null
       });
       addLog(`Payload built — size: ${(payloadBody.length / 1024).toFixed(1)} KB`);
 
-      addLog("POST → http://localhost:8000/generate …");
       try {
-        const response = await fetch("http://localhost:8000/generate", {
+        const health = await findHelper();
+        if (server && !health.other_engines) {   // it would ignore the engine and use Ollama
+          previewArea.innerHTML = `
+            <div class="preview-box is-error">
+              <div class="preview-title">Generation Failed</div>
+              <p>Your OLSEDG Helper is an older version that only works with Ollama. Click Update in the helper, then try again.</p>
+            </div>
+          `;
+          return;
+        }
+        addLog(`POST → ${_helperBase}/generate …`);
+        const response = await helperFetch("/generate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: payloadBody
@@ -6470,7 +6696,7 @@ Important rules:
           previewArea.innerHTML = `
             <div class="preview-box is-error">
               <div class="preview-title">Generation Failed</div>
-              <p>Could not start generation.</p>
+              <p>${escapeHTML(data.message || "Could not start generation.")}</p>
             </div>
           `;
           return;
@@ -6510,7 +6736,7 @@ Important rules:
         previewArea.innerHTML = `
           <div class="preview-box is-error">
             <div class="preview-title">Generation Failed</div>
-            <p>OLSEDG Helper is not running or could not connect to Ollama.</p>
+            <p>OLSEDG Helper is not running or could not connect to ${escapeHTML(localEngineName())}.</p>
             <pre class="log-pre is-error" tabindex="0" aria-label="Generation log">${logLines.join("\n")}</pre>
           </div>
         `;
@@ -6527,7 +6753,7 @@ Important rules:
     // When the tab is closed mid-generation, signal the backend to stop and save
     window.addEventListener("beforeunload", () => {
       if (_activeJobId) {
-        navigator.sendBeacon(`http://localhost:8000/stop/${_activeJobId}`);
+        navigator.sendBeacon(`${_helperBase || "http://localhost:8000"}/stop/${_activeJobId}`);
       }
     });
 
@@ -6535,7 +6761,7 @@ Important rules:
       if (!_activeJobId) return;
       const btn = document.getElementById("stopGenerationBtn");
       if (btn) { btn.disabled = true; btn.textContent = "Stopping…"; }
-      await fetch(`http://localhost:8000/stop/${_activeJobId}`, { method: "POST" }).catch(() => {});
+      await helperFetch(`/stop/${_activeJobId}`, { method: "POST" }).catch(() => {});
     }
 
     async function pollGenerationProgress(jobId) {
@@ -6545,7 +6771,7 @@ Important rules:
 
       const interval = setInterval(async () => {
         try {
-          const response = await fetch(`http://localhost:8000/progress/${jobId}`);
+          const response = await helperFetch(`/progress/${jobId}`);
           const data = await response.json();
 
           if (!data.success) { clearInterval(interval); return; }
@@ -6589,7 +6815,7 @@ Important rules:
             const isComplete = data.status === "complete";
             const noOutput = data.stop_reason === "no_output";   // the model returned no text at all
             const tooSlow = data.stop_reason === "too_slow";     // only older helpers: they had a 15-minute limit
-            const failed = data.stop_reason === "error";         // Ollama failed part-way; finished answers were saved
+            const failed = data.stop_reason === "error";         // the engine failed part-way; finished answers were saved
             const noFile = !isComplete && completed === 0;       // stopped before anyone finished: nothing to download
             const title = isComplete ? "Generation Complete"
               : noOutput ? "Generation Stopped: the model is not generating responses"
@@ -6611,7 +6837,7 @@ Important rules:
 
             // Fetch the file as a blob and trigger a real browser download
             try {
-              const fileResp = await fetch(`http://localhost:8000/download-result/${jobId}`);
+              const fileResp = await helperFetch(`/download-result/${jobId}`);
               if (!fileResp.ok) throw new Error("not ready");
               const blob = await fileResp.blob();
               const blobUrl = URL.createObjectURL(blob);
@@ -6681,7 +6907,7 @@ Important rules:
       const typed = document.getElementById("modelChoice").value === "other";
       const light = LOCAL_LIGHT_MODELS[model];
       const known = MODEL_CAPABILITIES[model];
-      const inputs = _localModelInputs[model]
+      const inputs = getLocalServer() ? (_serverModels[model]?.inputs?.length ? _serverModels[model].inputs : null) : _localModelInputs[model]
         || (light ? ["text", ...(light.image ? ["image"] : [])] : known ? ["text", ...(known === "multimodal" ? ["image"] : [])] : null);
       const images = !!inputs?.includes("image");
       info.className = `model-capability-info ${!model ? "" : images ? "multimodal" : "text-only"}`.trim();
@@ -7056,6 +7282,7 @@ Important rules:
         const section = document.getElementById("localThinkingSection");
         if (!section || section.hidden) return "";
         const think = getLocalThinkValue();
+        if (getLocalServer()) return think === null ? "not sent (model default)" : `thinking: ${think === false ? "off" : think}`;
         return think === null ? "not supported by this model" : `think: ${JSON.stringify(think)}`;
       }
       if (document.querySelector('input[name="llmProviderType"]:checked')?.value !== "cloud") return "";
@@ -8743,7 +8970,7 @@ Important rules:
       const lines = [`- SEDG version: ${typeof SEDG_VERSION !== "undefined" ? SEDG_VERSION : "?"}`, `- Page: ${location.host || "local file"}`, `- Browser: ${navigator.userAgent}`];
       const type = document.querySelector('input[name="llmProviderType"]:checked')?.value || "not selected";
       const model = typeof getSelectedModelName === "function" ? (getSelectedModelName() || "not selected") : "?";
-      lines.push(`- LLM: ${type}${type === "cloud" ? ` / ${document.getElementById("cloudModelProvider")?.value || "no provider"}` : ""} / ${model}`);
+      lines.push(`- LLM: ${type}${type === "cloud" ? ` / ${document.getElementById("cloudModelProvider")?.value || "no provider"}` : type === "local" ? ` / ${localEngineName()}` : ""} / ${model}`);
       const box = document.querySelector("#previewArea .preview-box");
       const title = box?.querySelector(".preview-title")?.innerText || "";
       if (/fail|error|stopped|could not/i.test(title)) {
@@ -9014,10 +9241,14 @@ prompts stay on the user's computer. SEDG itself records only usage counts.
 
 APP LAYOUT (top to bottom)
 1. LLM Setup: "Run LLM in Local Machine" or "Run LLM using a Cloud Provider".
-   - Local: needs the OLSEDG Helper desktop app running (it serves http://localhost:8000) and Ollama models.
+   - Local: needs the OLSEDG Helper desktop app running (on port 8000, or 8017 / 8027 if that is taken; the page finds
+     it by itself) and an engine that runs the model. "Run the model with" chooses it: Ollama (default), Splash, Atomic
+     Chat, LM Studio, llama.cpp, or another one with an OpenAI-style API. For engines other than Ollama, the user loads the
+     model and sets its context window in the engine, starts its local server, and checks the server address here.
+     Splash also uses port 8000 by default: if the helper has it, start Splash with --port 8001.
      "Validate Setup" checks the helper. If it says the helper is not running: start the OLSEDG Helper app, allow it
-     in macOS Security settings if blocked, keep port 8000 free, and use Chrome/Edge/Firefox (Safari can block
-     localhost requests from HTTPS sites). After validation, "context window" sets the space for input, thinking and
+     in macOS Security settings if blocked, allow the browser's local network question, and use Chrome/Edge/Firefox (Safari can block
+     localhost requests from HTTPS sites). After validation (Ollama only), "context window" sets the space for input, thinking and
      answer together: x2 or x4 of the longest input, a number, or the model's maximum. Input is never cut silently.
    - Cloud: choose OpenAI GPT, Google Gemini, Anthropic Claude or OpenRouter, paste that provider's API key, pick a
      model (or "Other Model" and type the exact model id). The note under the model says if it accepts images, audio or video.
@@ -9252,6 +9483,7 @@ When the diagnostics below show an error, explain the likely cause first, then t
           lines.push(`Reasoning effort: ${typeof getSelectedReasoningEffortLabel === "function" ? getSelectedReasoningEffortLabel() : "?"}`);
         }
       } else if (providerType === "local") {
+        lines.push(`Local engine: ${localEngineName()}`);
         lines.push(`Local model: ${typeof getSelectedModelName === "function" ? (getSelectedModelName() || "not selected") : "?"}`);
         lines.push(`Helper status shown: ${(document.getElementById("helperStatus")?.innerText || "").trim().slice(0, 300) || "(none)"}`);
       }
