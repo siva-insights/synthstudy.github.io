@@ -135,6 +135,10 @@ Output files are saved in your Downloads folder.
 
 Ollama is the default, but any engine on your computer with an OpenAI-style API works. Under **LLM Setup > Run the model with**, choose Splash, Atomic Chat, LM Studio, llama.cpp or another one. You still need the OLSEDG Helper, but not Ollama.
 
+Tried with the real app so far: Ollama, Atomic Chat and llama.cpp. Splash (needs macOS 26.4 or later) and LM Studio follow their documentation but have not been tried yet, so start with a few respondents.
+
+**Atomic Chat** only offers models that are loaded, even if its sidebar names another one. If the model menu stays empty, click **Stop**, then **Start** in its Server panel.
+
 1. Load a model in the engine, with a context window that fits your longest input plus the answer, and start its local server.
 2. Check the server address on the page, pick a model, and click **Validate Setup**.
 
