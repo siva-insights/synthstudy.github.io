@@ -58,11 +58,21 @@ HISTORY_FILE = _APP_DIR / "generation_history.json"
 # FastAPI app setup + CORS
 app = FastAPI(title="OLSEDG Helper")
 
-ALLOWED_ORIGINS = {"https://synthstudy.vercel.app", "http://localhost:8000", "http://127.0.0.1:8000"}
+# The helper uses the first of these ports that is free (some engines, e.g. Splash and vLLM, use 8000 too).
+# The website looks for it on the same ports: HELPER_PORTS in index.html.
+HELPER_PORTS = (8000, 8017, 8027)
+HELPER = {"port": HELPER_PORTS[0]}   # the port in use; the window sets it when it starts the server
+
+
+def own_origins(port):
+    return {f"http://localhost:{port}", f"http://127.0.0.1:{port}"}
+
+
+ALLOWED_ORIGINS = {"https://synthstudy.vercel.app"} | own_origins(HELPER["port"])
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=list(ALLOWED_ORIGINS),
+    allow_origins=ALLOWED_ORIGINS,   # the set itself, so that a change of port (use_port) counts here too
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -79,6 +89,61 @@ def origin_allowed(origin):
 def check_origin(request: Request):
     if not origin_allowed(request.headers.get("origin")):
         raise HTTPException(status_code=403, detail="Origin not allowed")
+
+def use_port(port):
+    """The helper runs on this port: its own pages may call it, those on the other ports may not."""
+    ALLOWED_ORIGINS.difference_update(own_origins(HELPER["port"]))
+    HELPER["port"] = port
+    ALLOWED_ORIGINS.update(own_origins(port))
+
+
+def _can_open(port):
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            if os.name == "posix":
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # as uvicorn does
+            probe.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+
+
+def port_is_free(port):
+    """The port can be opened and nothing answers on it. Both matter: a server on [::1] or on all addresses may
+    not stop us from opening the port, but would get the browser's requests to localhost."""
+    if not _can_open(port):
+        return False
+    for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        try:
+            with socket.socket(family, socket.SOCK_STREAM) as probe:
+                probe.settimeout(0.25)
+                if probe.connect_ex((host, port)) == 0:
+                    return False
+        except OSError:   # no IPv6 on this computer
+            pass
+    return True
+
+
+def get_local(url, **options):
+    """GET from a server on this computer, never through the proxy that the system may be set to use."""
+    with requests.Session() as session:
+        session.trust_env = False
+        return session.get(url, allow_redirects=False, **options)
+
+
+def running_helper_port():
+    """The port on which another OLSEDG Helper is already running on this computer, or None."""
+    for port in HELPER_PORTS:
+        if _can_open(port):   # nobody there (asking a closed port takes Windows about two seconds)
+            continue
+        try:
+            reply = get_local(f"http://127.0.0.1:{port}/health", timeout=2).json()
+            if isinstance(reply, dict) and reply.get("helper_running"):
+                return port
+        except Exception:
+            pass
+    return None
+
 
 # Job state: in-memory dict keyed by job_id and a thread lock for safe updates
 JOBS = {}
@@ -183,6 +248,14 @@ class ImageData(BaseModel):
     mimeType: str
 
 
+class LocalServer(BaseModel):
+    """Another engine on this computer with an OpenAI-style API (Splash, Atomic Chat, LM Studio, llama.cpp …)."""
+    name: str = "Other engine"
+    url: str
+    api_key: Optional[str] = None   # used for the requests to the engine only; never logged or saved
+    details: str = ""               # engine version, quantization … as the user typed it, for the output file
+
+
 class GenerateRequest(BaseModel):
     study_name: str
     model_provider: Literal["local", "openai", "gemini", "anthropic"] = "local"
@@ -200,6 +273,8 @@ class GenerateRequest(BaseModel):
     seed: Optional[int] = None
     think: Optional[Union[bool, str]] = None   # reasoning (thinking) setting for models that support it
     context_window: Optional[Union[int, str]] = None   # "x2", "x4", "max" or a number of tokens; None = automatic
+    server: Optional[LocalServer] = None        # None = Ollama
+    parallel_requests: Optional[int] = None     # respondents at once (other engines only; Ollama: by model size)
 
 class OpenInstallRequest(BaseModel):
     model: str
@@ -214,6 +289,7 @@ class SaveFileRequest(BaseModel):
 @app.get("/health")
 def health():
     return {"helper_running": True, "message": "OLSEDG Helper is running",
+            "other_engines": True,   # the website asks an older helper, which would use Ollama instead, to be updated
             "build_commit": BUILD_COMMIT, "build_date": BUILD_DATE}
 
 @app.post("/save-file", dependencies=[Depends(check_origin)])
@@ -330,6 +406,15 @@ def resolve_think(requested, info):
 @app.get("/model-info/{model_name:path}", dependencies=[Depends(check_origin)])
 def model_info(model_name: str):
     return {"success": True, **ollama_model_info(model_name)}
+
+
+@app.post("/server-models", dependencies=[Depends(check_origin)])
+def server_models(server: LocalServer):
+    """The models another engine offers, for the website's model menu and Validate Setup."""
+    try:
+        return {"success": True, "address": server_address(server), "models": list_server_models(server)}
+    except (ValueError, RuntimeError) as ex:
+        return {"success": False, "message": str(ex)}
 
 
 # The website's "Install in OLSEDG Helper" button: shows the window at Install Model with the name filled in.
@@ -724,32 +809,41 @@ def ollama_error_message(model_name, prefix, status_code, text):
 
 
 class JobStopped(Exception):
-    """The run was stopped while this request was waiting for Ollama."""
+    """The run was stopped while this request was waiting for the model."""
 
 
 class InputTooLong(Exception):
-    """The input doesn't fit the context window. Ollama refused it instead of cutting it."""
+    """The input doesn't fit the context window. The engine refused it instead of cutting it."""
     def __init__(self, tokens=None):
         super().__init__("input too long")
-        self.tokens = tokens   # its size, when Ollama reports it
+        self.tokens = tokens   # its size, when the engine reports it
+
+
+# The first two forms give the size of the input: Ollama and llama.cpp; Splash. The rest: Ollama; the OpenAI
+# error code (Splash, vLLM); vLLM; LM Studio
+TOO_LONG_SIZE_RE = re.compile(r"request \((\d+) tokens\) exceeds|context window: (\d+) tokens >")
+TOO_LONG_RE = re.compile(r"exceeds the available context|longer than the context length|input length exceeds the context"
+                         r"|context_length_exceeded|exceed_context_size|maximum context length"
+                         r"|when context the overflows|greater than the context length", re.I)
 
 
 def raise_if_input_too_long(text):
-    size = re.search(r"request \((\d+) tokens\) exceeds", text)
-    if size or re.search(r"exceeds the available context|longer than the context length|input length exceeds the context", text):
-        raise InputTooLong(int(size.group(1)) if size else None)
+    size = TOO_LONG_SIZE_RE.search(text)
+    if size or TOO_LONG_RE.search(text):
+        raise InputTooLong(int(size.group(1) or size.group(2)) if size else None)
 
 
-class OllamaReply:
-    def __init__(self, status_code, text):
+class EngineReply:
+    def __init__(self, status_code, text, retry_after=None):
         self.status_code, self.text, self.ok = status_code, text, 200 <= status_code < 300
+        self.retry_after = retry_after
 
     def json(self):
         return json.loads(self.text)
 
 
 class RunRequests:
-    """The requests a run is waiting on. cancel() ends them at once; Ollama then stops working on them too."""
+    """The requests a run is waiting on. cancel() ends them at once; the engine then stops working on them too."""
     def __init__(self):
         self.lock, self.connections, self.cancelled = Lock(), set(), False
 
@@ -767,10 +861,10 @@ class RunRequests:
 _WORKER = local()   # .requests: the RunRequests of the run this worker thread belongs to
 
 
-def ollama_post(path, body):
-    """Ask Ollama and wait as long as it takes: how long to wait is the user's choice (Stop ends the wait)."""
+def engine_post(engine, base_url, path, body, headers=None):
+    """Ask an engine and wait as long as it takes: how long to wait is the user's choice (Stop ends the wait)."""
     run = getattr(_WORKER, "requests", None) or RunRequests()
-    url = urlsplit(OLLAMA_URL)
+    url = urlsplit(base_url)
     connection = http.client.HTTPConnection(url.hostname, url.port, timeout=10)   # 10 seconds to connect only
     try:
         connection.connect()
@@ -779,18 +873,24 @@ def ollama_post(path, body):
             if run.cancelled:
                 raise JobStopped()
             run.connections.add(connection)
-        connection.request("POST", path, json.dumps(body), {"Content-Type": "application/json"})
+        connection.request("POST", url.path + path, json.dumps(body),
+                           {"Content-Type": "application/json", **(headers or {})})
         response = connection.getresponse()
-        return OllamaReply(response.status, response.read().decode("utf-8", "replace"))
+        return EngineReply(response.status, response.read().decode("utf-8", "replace"),
+                           response.getheader("Retry-After"))
     except (OSError, http.client.HTTPException) as ex:
         if run.cancelled:
             raise JobStopped() from ex
-        raise RuntimeError("Ollama stopped responding. It may have been closed or have crashed. Open Ollama and "
+        raise RuntimeError(f"{engine} stopped responding. It may have been closed or have crashed. Open {engine} and "
                            f"try again. Details: {type(ex).__name__}: {ex}") from ex
     finally:
         with run.lock:
             run.connections.discard(connection)
         connection.close()
+
+
+def ollama_post(path, body):
+    return engine_post("Ollama", OLLAMA_URL, path, body)
 
 
 def computer_memory_gb():
@@ -836,6 +936,13 @@ def model_memory_check(size_bytes):
             "fits_memory": size <= max(ram * 0.75, vram) if size and ram else None}
 
 
+def _start_reply():
+    """Clear what the last reply reported (read by the run after each request on this worker thread)."""
+    _WORKER.input_tokens = None      # how many input tokens the model read
+    _WORKER.thinking_tokens = 0      # how many tokens it spent on thinking (other engines, where reported)
+    _WORKER.cut_off = False          # the reply reached the output limit
+
+
 def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx=None, think=None, with_thinking=False, num_predict=None):
     num_ctx = num_ctx or estimate_num_ctx(prompt)
 
@@ -847,7 +954,7 @@ def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx
         options["seed"] = seed
     if num_predict is not None:
         options["num_predict"] = num_predict
-    _WORKER.input_tokens = None   # how many input tokens the model read, as Ollama reports it
+    _start_reply()
 
     # "truncate": False - an input that doesn't fit is refused; by default Ollama drops part of it without saying so.
     # Ollama returns a thinking model's reasoning in its own "thinking" field, apart from the answer
@@ -870,7 +977,7 @@ def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx
             raise_if_input_too_long(response.text)
             raise RuntimeError(ollama_error_message(model_name, "Ollama vision error", response.status_code, response.text))
         result = response.json()
-        _WORKER.input_tokens = result.get("prompt_eval_count")
+        _WORKER.input_tokens, _WORKER.cut_off = result.get("prompt_eval_count"), result.get("done_reason") == "length"
         message = result.get("message", {})
         text, thinking = message.get("content", ""), message.get("thinking") or ""
     else:
@@ -882,9 +989,233 @@ def call_ollama(model_name, prompt, temperature, images=None, seed=None, num_ctx
             raise_if_input_too_long(response.text)
             raise RuntimeError(ollama_error_message(model_name, "Ollama /api/generate error", response.status_code, response.text))
         result = response.json()
-        _WORKER.input_tokens = result.get("prompt_eval_count")
+        _WORKER.input_tokens, _WORKER.cut_off = result.get("prompt_eval_count"), result.get("done_reason") == "length"
         text, thinking = result.get("response", ""), result.get("thinking") or ""
     return (text, thinking) if with_thinking else text
+
+
+# Other engines on this computer. Splash, Atomic Chat, LM Studio, llama.cpp, vLLM and most others share one API,
+# the OpenAI-style /v1/models and /v1/chat/completions, so one client serves them all. The model and its context
+# window are loaded in the engine itself; the helper checks before a run that the longest input fits.
+class ServerRefused(RuntimeError):
+    """The engine answered, but not with a reply from the model."""
+    def __init__(self, message, status_code):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def server_address(server):
+    """The base address, e.g. "http://localhost:1234/v1", from what the user typed ("localhost:1234" is enough).
+    Only this computer: study materials must not leave it when "Local Machine" is chosen."""
+    text = (server.url or "").strip().rstrip("/")
+    try:
+        parts = urlsplit(text if "://" in text else f"http://{text}")
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        host = port = None
+    if not host or not port or parts.scheme != "http":
+        raise ValueError(f"Enter the address of {server.name} with its port, for example http://localhost:1234/v1.")
+    if host not in ("localhost", "127.0.0.1", "::1"):
+        raise ValueError(f"{server.name} has to run on this computer: the address starts with http://localhost.")
+    if port == HELPER["port"]:
+        raise ValueError(f"Port {port} is used by the OLSEDG Helper itself. Start {server.name} on another port, "
+                         f"for example {port + 1}, and enter that address here.")
+    path = re.sub(r"/(chat/completions|models)$", "", parts.path)
+    return f"http://{'[::1]' if host == '::1' else host}:{port}{path or '/v1'}"
+
+
+def server_headers(server):
+    key = (server.api_key or "").strip()
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
+def server_error_message(server, status_code, text):
+    """What went wrong, with the engine's own words."""
+    try:
+        error = json.loads(text)
+        error = error.get("error", error) if isinstance(error, dict) else error
+        text = (error.get("message") or json.dumps(error)) if isinstance(error, dict) else str(error)
+    except ValueError:
+        pass
+    if status_code in (401, 403):
+        return f"{server.name} did not accept the request ({status_code}). Check its API key. Details: {text[:600]}"
+    return f"{server.name} error {status_code}: {text[:600]}"
+
+
+def list_server_models(server):
+    """[{"id", "context", "inputs", "reasoning", "quantization"}], as far as the engine reports them.
+    "context" is the window the model is loaded with (0 = not reported), not what it was trained for."""
+    address = server_address(server)
+    try:   # no redirects: they could lead away from this computer
+        response = get_local(f"{address}/models", headers=server_headers(server), timeout=10)
+    except requests.exceptions.RequestException:
+        raise RuntimeError(f"{server.name} did not answer at {address}. Open it, load a model, make sure its local "
+                           f"server is on, and check the address.") from None
+    if not response.ok:
+        raise RuntimeError(server_error_message(server, response.status_code, response.text))
+    try:
+        entries = response.json()["data"]
+        found = [entry for entry in entries if isinstance(entry, dict) and entry.get("id")]
+    except (ValueError, KeyError, TypeError):
+        raise RuntimeError(f"What answered at {address} is not an OpenAI-style server. Check the address: it "
+                           f"usually ends with /v1.") from None
+    models = []
+    for entry in found:
+        # Objects in some engines, plain text in others
+        meta, architecture = (value if isinstance(value, dict) else {}
+                              for value in (entry.get("meta"), entry.get("architecture")))
+        reasoning = entry.get("reasoning")
+        models.append({
+            "id": str(entry["id"]),
+            "context": next((int(size) for size in (entry.get("max_model_len"), entry.get("context_length"),
+                                                    meta.get("n_ctx")) if isinstance(size, (int, float)) and size > 0), 0),
+            "inputs": entry.get("input_modalities") or architecture.get("input_modalities") or [],
+            "reasoning": reasoning if isinstance(reasoning, dict) else None,
+            "quantization": str(entry.get("quantization") or meta.get("ftype") or ""),
+        })
+    return models
+
+
+def find_server_model(server, model_name):
+    """The entry of this model. An unknown name stops the run: some engines answer it with whatever model is
+    loaded, and the output file would then name the wrong model."""
+    models = list_server_models(server)
+    found = next((m for m in models if m["id"] == model_name), None)
+    if models and not found:
+        names = ", ".join(m["id"] for m in models[:10])
+        raise RuntimeError(f"{server.name} has no model named {model_name}. It offers: {names}. Choose one of these "
+                           f"in LLM Setup, or load the model in {server.name} first.")
+    return found or {}
+
+
+def split_thinking(content, reasoning):
+    """(answer, thinking). Engines return the thinking in a field of its own or inside the text, before </think>.
+    Taken out, so that a "Q1=3" the model only considered is never read as its answer."""
+    if isinstance(content, list):
+        content = "".join(part.get("text") or "" for part in content if isinstance(part, dict))
+    content, thinking = content or "", reasoning if isinstance(reasoning, str) else ""
+    before, closed, after = content.rpartition("</think>")
+    if closed:
+        content, inside = after, before
+    elif content.lstrip().startswith("<think>"):   # it never got to an answer
+        content, inside = "", content
+    else:
+        return content, thinking
+    return content.lstrip(), (thinking + inside.replace("<think>", "", 1)).strip()
+
+
+def server_think_options(think):
+    """What to add to a request for a thinking setting: the ways to say it, the most complete one first. Engines
+    differ in which they take, so prepare_server uses the first one that this engine doesn't refuse."""
+    if think is None:
+        return [{}]
+    if think is False:
+        off = {"enable_thinking": False}
+        return [   # a budget of 0 also stops models that think a little even at "none", such as Inkling 2 in Splash
+            {"reasoning_effort": "none", "chat_template_kwargs": off, "thinking_token_budget": 0},
+            {"reasoning_effort": "none", "chat_template_kwargs": off},
+            {"chat_template_kwargs": off},
+            {"reasoning_effort": "none"},
+        ]
+    if think is True:
+        return [{"chat_template_kwargs": {"enable_thinking": True}}]
+    return [{"reasoning_effort": str(think)}]
+
+
+def describe_server_think(think, sent):
+    """Text for the reasoning_effort column."""
+    if think is None:
+        return "not sent (model default)"
+    setting = {True: "on", False: "off"}.get(think, think)
+    fields = ", ".join(f"{k}={json.dumps(v)}" for k, v in sent.items())
+    return f"thinking: {setting} (sent as {fields})"
+
+
+def call_server(server, model_name, prompt, temperature, images=None, think_fields=None, max_tokens=None):
+    """One request to another engine. Returns (answer, thinking)."""
+    content = prompt
+    if images:
+        content = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{_to_jpeg_base64(img.base64)}"}}
+                   for img in images.values()] + [{"type": "text", "text": prompt}]
+    body = {"model": model_name, "messages": [{"role": "user", "content": content}], "temperature": temperature,
+            "stream": False, **(think_fields or {})}
+    if max_tokens:
+        body["max_tokens"] = max_tokens
+    _start_reply()
+    run = getattr(_WORKER, "requests", None)
+    for wait in (2, 5, 10, 20, None):
+        response = engine_post(server.name, server_address(server), "/chat/completions", body, server_headers(server))
+        if response.status_code != 503 or wait is None:
+            break
+        # Busy, or still loading the model: the engine says how long to wait, else a little longer each time
+        ends = time.time() + (min(int(response.retry_after), 60) if (response.retry_after or "").isdigit() else wait)
+        while time.time() < ends:
+            if run and run.cancelled:
+                raise JobStopped()
+            time.sleep(0.2)
+    if not response.ok:
+        raise_if_input_too_long(response.text)
+        raise ServerRefused(server_error_message(server, response.status_code, response.text), response.status_code)
+    try:
+        result = response.json()
+        choice = result["choices"][0]
+        message = choice.get("message") or {}
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):   # e.g. an error inside a 200 reply
+        raise_if_input_too_long(response.text)
+        raise ServerRefused(server_error_message(server, response.status_code, response.text),
+                            response.status_code) from None
+    usage = result.get("usage") or {}
+    _WORKER.input_tokens = usage.get("prompt_tokens")
+    _WORKER.thinking_tokens = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0
+    _WORKER.cut_off = choice.get("finish_reason") == "length"
+    _WORKER.reply_model = result.get("model") or ""
+    return split_thinking(message.get("content"), message.get("reasoning_content") or message.get("reasoning"))
+
+
+def prepare_server(server, model_name, think, prompt, images=None):
+    """Before a run: let the engine read the longest input once. Returns (fields for the thinking setting, input
+    tokens or None). Raises InputTooLong if the engine refuses it for its length, RuntimeError if the run can't start."""
+    def read(text):
+        call_server(server, model_name, text, 0, images=images, think_fields=fields, max_tokens=1)
+        return _WORKER.input_tokens
+
+    refused = None
+    for fields in server_think_options(think):
+        try:
+            size = read(prompt)
+            break
+        except ServerRefused as ex:
+            if ex.status_code not in (400, 422, 500, 501):   # wrong key, unknown model …: not about the setting
+                raise
+            refused = refused or ex
+    else:
+        if think is not None:
+            fields = {}
+            try:   # the same input without the setting: if that is refused too, the setting was not the reason
+                read(prompt)
+            except ServerRefused:
+                raise refused from None
+            raise RuntimeError(f"{server.name} did not accept the Reasoning (thinking) setting for {model_name}, so the run "
+                               f"was not started. Choose Default in LLM Setup, or set thinking in {server.name} itself. "
+                               f"Details: {refused}")
+        raise refused
+    if not isinstance(size, int) or size <= 0:
+        return fields, None
+
+    # Some engines drop part of an input that is too long without saying so. Then the whole input counts fewer
+    # tokens than its two halves together (less what every request adds, which an almost empty one shows).
+    half = len(prompt) // 2
+    middle = prompt.find(" ", half, half + 200)
+    middle = middle if middle > 0 else half   # languages written without spaces
+    if middle > 0:
+        try:
+            first, second, empty = read(prompt[:middle]), read(prompt[middle:]), read("Hi")
+            expected = first + second - empty
+        except InputTooLong:
+            raise InputTooLong() from None
+        if size < expected - max(20, expected // 100):
+            raise InputTooLong(expected)
+    return fields, size
 
 
 def parse_answers(raw_text, questions):
@@ -981,7 +1312,8 @@ def describe_invalid_answer(raw_text, answers, invalid_questions):
                      + [f"{q} outside the scale ({answers[q]})" for q in invalid_questions if q not in blank])
 
 
-def get_valid_response_with_retries(model_name, prompt, temperature, questions, max_retries=5, images=None, seed=None, num_ctx=None, think=None, with_thinking=False):
+def get_valid_response_with_retries(model_name, prompt, temperature, questions, max_retries=5, images=None, seed=None, num_ctx=None, think=None, with_thinking=False, ask=None):
+    # ask: sends the prompt to another engine and returns (answer, thinking); None = Ollama
     # Retry up to max_retries times; if the response is still invalid after all attempts,
     # save the last attempt as-is so no respondent row is silently dropped from the output.
     last_raw_response = ""
@@ -995,13 +1327,19 @@ def get_valid_response_with_retries(model_name, prompt, temperature, questions, 
         return (*values, thinking) if with_thinking else values
 
     for attempt in range(1, max_retries + 1):
-        if with_thinking:
+        if ask:
+            raw_response, thinking = ask(prompt, temperature, images)
+        elif with_thinking:
             raw_response, thinking = call_ollama(model_name, prompt, temperature, images=images, seed=seed,
                                                  num_ctx=num_ctx, think=think, with_thinking=True)
         else:
             raw_response, thinking = call_ollama(model_name, prompt, temperature, images=images, seed=seed,
                                                  num_ctx=num_ctx, think=think), ""
         answers, validation, invalid_questions = parse_answers(raw_response, questions)
+        unfinished = bool(ask) and _WORKER.cut_off and not thinking
+        if unfinished:
+            # It may still have been thinking (not every engine marks that), so no answer is read from it
+            answers, validation, invalid_questions = {}, "invalid", [f"Q{q.question_number}" for q in questions]
 
         if validation == "valid":
             return _result(answers, validation, invalid_questions, attempt, raw_response, thinking=thinking)
@@ -1012,7 +1350,9 @@ def get_valid_response_with_retries(model_name, prompt, temperature, questions, 
         last_invalid_questions = invalid_questions
         last_thinking = thinking
         if attempt < max_retries:
-            _WORKER.retry_reasons.append(f"Try {attempt}: {describe_invalid_answer(raw_response, answers, invalid_questions)}")
+            cut = " (the reply was cut off at the output limit)" if getattr(_WORKER, "cut_off", False) else ""
+            why = "no finished answer" if unfinished else describe_invalid_answer(raw_response, answers, invalid_questions)
+            _WORKER.retry_reasons.append(f"Try {attempt}: {why}{cut}")
 
     return _result(last_answers, last_validation, last_invalid_questions, max_retries, last_raw_response,
                    thinking=last_thinking)
@@ -1062,16 +1402,16 @@ VARIABLE_DESCRIPTIONS = {
     "seconds_taken": "Seconds from sending the request to the final answer, including repeated tries.",
     "prompt": "Full text sent to the model for this respondent.",
     "prompt_words": "Number of words in the prompt.",
-    "num_ctx_used": "Context window used, in tokens: the space for the input, the thinking and the answer together.",
+    "num_ctx_used": "Context window used, in tokens: the space for the input, the thinking and the answer together. Empty if the engine does not report it.",
     "input_status": "Did the model read the whole input? Complete = yes. Cut off = only part of it. Too long = it did not fit and was not sent.",
-    "input_tokens": "Input tokens the model read (text and images), as reported by Ollama. For one request: the last one if there were several.",
+    "input_tokens": "Input tokens the model read (text and images), as reported by the engine. For one request: the last one if there were several.",
     "raw_response": "The model's reply exactly as received (line breaks are shown as |), or the reason there is none.",
     "reasoning_effort": "Reasoning (thinking) setting sent to the model, or why none was sent.",
-    "thinking_used": "yes = the model returned thinking text for this answer. no = it did not.",
+    "thinking_used": "yes = the model returned thinking text for this answer, or the engine counted thinking tokens. no = neither.",
     "raw_thinking": "The model's thinking text, kept apart from its answer. Empty if there was none.",
     "data_source": "LLM-synthetic = the answers were written by an AI model, not by people.",
     "sedg_version": "Version of SEDG that made this file.",
-    "provider": "ollama = the model ran on this computer.",
+    "provider": "Engine that ran the model on this computer, for example ollama, splash or atomic chat.",
     "seed": "Number that decides which persona and condition each respondent gets. Use the same seed to repeat the assignment. It is not sent to the model.",
 }
 
@@ -1365,23 +1705,34 @@ def run_generation_job(job_id: str, data: GenerateRequest):
         job_start_time = time.time()
         last_prompt = ""
 
-        # What Ollama reports about the model, and the reasoning (thinking) setting that will really be sent
-        model_info = ollama_model_info(data.model_name)
-        think_sent, reasoning_text = resolve_think(data.think, model_info)
-        run_settings = {"num_ctx": None, "parallel": None, "window_note": "", "longest_input": None}
+        # What the engine reports about the model, and the reasoning (thinking) setting that will really be sent
+        server = data.server   # None = Ollama
+        engine = server.name if server else "Ollama"
+        if server:
+            try:
+                model_info = find_server_model(server, data.model_name)
+            except RuntimeError:
+                csv_path.unlink(missing_ok=True)
+                raise
+            think_sent, reasoning_text = data.think, ""   # the text follows once the engine has accepted the setting
+        else:
+            model_info = ollama_model_info(data.model_name)
+            think_sent, reasoning_text = resolve_think(data.think, model_info)
+        run_settings = {"num_ctx": None, "parallel": None, "window_note": "", "longest_input": None,
+                        "max_output": None, "think_fields": {}, "reply_model": ""}
 
         def _manifest():
             return {
                 "data_source": "LLM-synthetic",
                 "sedg_version": SEDG_VERSION,
-                "provider": "ollama",
+                "provider": engine.lower(),
                 "model": data.model_name,
                 "temperature": data.temperature,
                 "seed": seed,
                 "seed_used_for": "persona and condition assignment only (not sent to the model)",
                 "prompt_template_hash": hashlib.md5(last_prompt.encode()).hexdigest()[:12],
                 "generated_at_utc": datetime.utcnow().isoformat(),
-                # Settings actually used, as Ollama reports them
+                # Settings actually used, as the engine reports them
                 "reasoning_effort": reasoning_text,
                 "model_digest": model_info.get("digest", ""),
                 "model_family": model_info.get("family", ""),
@@ -1389,11 +1740,15 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 "model_quantization": model_info.get("quantization", ""),
                 "model_default_parameters (used for any setting SEDG does not send; temperature is always sent)":
                     model_info.get("default_parameters", ""),
-                "ollama_version": model_info.get("ollama_version", ""),
+                **({"engine_address": server_address(server),
+                    "engine_details (entered by the user)": server.details,
+                    "model_name_in_engine_reply": run_settings["reply_model"],
+                    "max_output_tokens": run_settings["max_output"] or "set by the engine"} if server
+                   else {"ollama_version": model_info.get("ollama_version", "")}),
                 "num_ctx": run_settings["num_ctx"],
                 "context_window_setting": run_settings["window_note"],
                 "longest_input_tokens": run_settings["longest_input"],
-                "model_max_context": model_info.get("max_context") or "",
+                "model_max_context": model_info.get("max_context") or "",   # other engines report num_ctx only
                 "respondents_at_once": run_settings["parallel"],
             }
 
@@ -1421,7 +1776,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                            "Try setting Reasoning (thinking) to Off, or choose another model."
             else:
                 why, tip = "it returned no text at all", ("This usually means the model does not work with "
-                                                          "Ollama's chat format (common with some Hugging Face "
+                                                          f"{engine}'s chat format (common with some Hugging Face "
                                                           "models). Try another model.")
             who = (f"any of the {count} respondents" if everyone
                    else f"{count} respondents in a row (respondents {first_id}–{last_id})")
@@ -1474,7 +1829,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
         thinks = bool(model_info.get("thinking")) and think_sent is not False
         model_max = model_info.get("max_context") or 0
         # Speed: small models answer several respondents at once; rows are still saved in order.
-        parallel = ollama_parallel_requests(data.model_name)
+        parallel = min(max(data.parallel_requests or 1, 1), 16) if server else ollama_parallel_requests(data.model_name)
         run_settings.update(parallel=parallel)
         # At temperature 0 the model gives the same text every time, so a retry can't fix an
         # invalid answer: keep the first answer and move on.
@@ -1486,8 +1841,38 @@ def run_generation_job(job_id: str, data: GenerateRequest):
         def _stopped():
             return bool(JOBS.get(job_id, {}).get("stop_requested"))
 
+        def _prepare_server():
+            """Other engines: the window was set when the model was loaded there. Check that the longest input fits
+            it, and give the answer (with the thinking) the same room as with Ollama."""
+            _WORKER.requests = run_requests
+            longest = max(respondents, key=lambda r: estimate_tokens(r["prompt"], len(r["images"] or {})))
+            guess = estimate_tokens(longest["prompt"], len(longest["images"] or {}))
+            window = model_info.get("context") or None
+            limit = f" ({window:,} tokens)" if window else ""
+            try:
+                fields, size = prepare_server(server, data.model_name, think_sent, longest["prompt"], longest["images"])
+            except InputTooLong as ex:
+                raise RuntimeError(
+                    f"Your longest input is {f'about {ex.tokens:,} tokens' if ex.tokens else 'too long'}, which does not "
+                    f"fit the context window that {data.model_name} is loaded with in {engine}{limit}, so the run was not "
+                    f"started. Load the model in {engine} with a larger context window, or shorten the stimuli, "
+                    f"personas or instructions.") from None
+            used = size or guess
+            room = plan_context_window(None, used, 0, think_sent is not False)[0] - used
+            if window:
+                room = min(room, window - used)
+                if room < 100:
+                    raise RuntimeError(
+                        f"Your longest input is {used:,} tokens and {data.model_name} is loaded in {engine} with a context "
+                        f"window of {window:,}, which leaves no room for the answer, so the run was not started. Load it "
+                        f"in {engine} with a larger context window.")
+            run_settings.update(think_fields=fields, max_output=room, reply_model=_WORKER.reply_model)
+            return window, f"set in {engine}" + ("" if window else " (size not reported)"), size
+
         def _choose_window():
             """Let the model read the longest input once: gives its exact size and the window for the run."""
+            if server:
+                return _prepare_server()
             _WORKER.requests = run_requests
             longest = max(respondents, key=lambda r: estimate_tokens(r["prompt"], len(r["images"] or {})))
             guess = estimate_tokens(longest["prompt"], len(longest["images"] or {}))
@@ -1528,7 +1913,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                     reason = "Not asked again: temperature is 0"
                 read = _WORKER.input_tokens
                 if read is None:
-                    status = "Not reported by Ollama"
+                    status = f"Not reported by {engine}"
                 elif read < len(r["prompt"].split()):   # a word is at least one token: part of it was dropped
                     status = "Cut off: the model read only part of the input"
                 else:
@@ -1538,7 +1923,25 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 result = {}, "error", names, 1, "(input too long: not sent to the model)", ""
                 read, status = ex.tokens, "Too long: not sent to the model"
                 reason = ""
-            return result, round(time.time() - start_time, 3), status, read, reason
+            # Some engines think without returning the text, but count it (a few tokens are only its closing mark)
+            thought = bool(result[5].strip()) or getattr(_WORKER, "thinking_tokens", 0) > 5
+            return result, round(time.time() - start_time, 3), status, read, reason, thought
+
+        def _ask_server(prompt, temperature, images):
+            def send(limit):
+                return call_server(server, data.model_name, prompt, temperature, images=images,
+                                   think_fields=run_settings["think_fields"], max_tokens=limit)
+            limit = run_settings["max_output"]
+            try:
+                return send(limit)
+            except (InputTooLong, ServerRefused) as ex:
+                # The input fits (checked before the run), so with a window the engine doesn't report, the room we
+                # asked for the answer may be too much. Leave that to the engine from here on.
+                if not limit or run_settings["num_ctx"] or getattr(ex, "status_code", 400) not in (400, 422):
+                    raise
+                reply = send(None)
+                run_settings["max_output"] = None
+                return reply
 
         def _ask(r):
             return get_valid_response_with_retries(
@@ -1555,6 +1958,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 num_ctx=run_num_ctx,
                 think=think_sent,
                 with_thinking=True,
+                ask=_ask_server if server else None,
             )
 
         executor = ThreadPoolExecutor(max_workers=parallel)
@@ -1571,6 +1975,8 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 raise choosing.exception()
             run_num_ctx, window_note, longest_input = choosing.result()
             run_settings.update(num_ctx=run_num_ctx, window_note=window_note, longest_input=longest_input)
+            if server:
+                reasoning_text = describe_server_think(think_sent, run_settings["think_fields"])
 
             futures = [executor.submit(_respond, r) for r in respondents]
             last_done_time = job_start_time
@@ -1593,7 +1999,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 outcome = future.result()
                 if outcome is None:   # the run ended before this respondent started
                     continue
-                (answers, validation, invalid_questions, retry_count, raw_response, raw_thinking), seconds_taken, input_status, input_tokens, retry_reason = outcome
+                (answers, validation, invalid_questions, retry_count, raw_response, raw_thinking), seconds_taken, input_status, input_tokens, retry_reason, thought = outcome
 
                 respondent_id = r["respondent_id"]
                 condition_number = r["condition_number"]
@@ -1605,7 +2011,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 now = time.time()
                 save_history_entry({
                     "timestamp": datetime.now().isoformat(),
-                    "model_name": data.model_name,
+                    "model_name": f"{data.model_name} ({engine})" if server else data.model_name,
                     "seconds_taken": round(now - last_done_time, 3),
                     "respondent_id": respondent_id,
                     "condition": condition_number
@@ -1613,7 +2019,10 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 last_done_time = now
 
                 if completed == 0:
-                    notice = ollama_cpu_notice(data.model_name)
+                    notice = None if server else ollama_cpu_notice(data.model_name)
+                    if server and think_sent is False and thought:
+                        notice = (f"Reasoning (thinking) is set to Off, but {data.model_name} still thinks before it "
+                                  f"answers. {engine} or this model did not follow the setting, so it takes longer.")
                     if notice:
                         update_job(job_id, speed_notice=notice)
 
@@ -1648,17 +2057,17 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                     "seconds_taken": seconds_taken,
                     "prompt": prompt,
                     "prompt_words": prompt_words,
-                    "num_ctx_used": run_num_ctx,
+                    "num_ctx_used": run_num_ctx or "",
                     "input_status": input_status,
                     "input_tokens": input_tokens if input_tokens is not None else "",
                     "raw_response": str(raw_response).replace("\n", " | "),
                     "reasoning_effort": reasoning_text,
                     # Evidence from the model's own reply: did it actually return any thinking?
-                    "thinking_used": "yes" if raw_thinking.strip() else "no",
+                    "thinking_used": "yes" if thought else "no",
                     "raw_thinking": _excel_cell(raw_thinking.replace("\n", " | ")),
                     "data_source": "LLM-synthetic",
                     "sedg_version": SEDG_VERSION,
-                    "provider": "ollama",
+                    "provider": engine.lower(),
                     "seed": seed,
                 }
 
@@ -1715,7 +2124,7 @@ def run_generation_job(job_id: str, data: GenerateRequest):
                 csv_path.unlink(missing_ok=True)
                 raise failure
             if failure is not None:
-                _stop_now(completed, f"{failure} The {completed} finished respondent"
+                _stop_now(completed, f"{str(failure).rstrip('. ')}. The {completed} finished respondent"
                                      f"{' is' if completed == 1 else 's are'} in the file.", reason="error")
                 return
             if completed < total_needed:
@@ -1781,6 +2190,11 @@ def generate(data: GenerateRequest):
             status_code=400,
             detail=f"Requested {total_needed} responses exceeds the 5000 per-run limit. Reduce sample count or conditions."
         )
+    if data.server:
+        try:
+            server_address(data.server)
+        except ValueError as ex:
+            return {"success": False, "message": str(ex)}
     job_id = str(uuid.uuid4())
 
     JOBS[job_id] = {
@@ -1841,7 +2255,6 @@ if __name__ == "__main__":
     from tkinter import ttk, messagebox
     import webbrowser
 
-    PORT = 8000
     OLLAMA_BASE = "http://localhost:11434"
 
     # Color palette: the SEDG website's design tokens (index.html :root)
@@ -1929,7 +2342,32 @@ if __name__ == "__main__":
         except Exception:
             return []
 
-    # FastAPI background server thread: starts uvicorn on localhost:8000
+    # Port: the first free one. A second helper would answer the website instead of this one, so there is only one;
+    # after an update the previous one may need a moment to close.
+    def _startup_problem(title, text):
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showwarning(title, text)
+        sys.exit(0)
+
+    _other = running_helper_port()
+    for _ in range(10):
+        if _other is None:
+            break
+        time.sleep(0.5)
+        _other = running_helper_port()
+    if _other is not None:
+        _startup_problem("OLSEDG Helper is already open",
+                         "Another OLSEDG Helper is already open on this computer. Use that one, or close it first and "
+                         "then open this one again.")
+    PORT = next((port for port in HELPER_PORTS if port_is_free(port)), None)
+    if PORT is None:
+        _startup_problem("OLSEDG Helper can't start",
+                         f"Other programs are using the ports the helper needs ({', '.join(map(str, HELPER_PORTS))}). "
+                         "Close one of them, or restart your computer, then open OLSEDG Helper again.")
+    use_port(PORT)
+
+    # FastAPI background server thread: starts uvicorn on that port
     # log_config=None disables uvicorn's formatter setup, which crashes on Windows
     # when running --windowed (no console) because sys.stdout is None
     config = uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="error", log_config=None)
@@ -3415,7 +3853,9 @@ if __name__ == "__main__":
                             "Try opening Ollama manually, then click Check Again.")
             else:
                 t1_stat.set("error", "Ollama not installed.",
-                            "Download and install Ollama, then click Check Again.",
+                            "Download and install Ollama, then click Check Again. If you use another engine (Splash, "
+                            "Atomic Chat, LM Studio …), you don't need Ollama: keep this window open and choose your "
+                            "engine on the website.",
                             link="↗  ollama.ai — download Ollama", url="https://ollama.ai")
         root.after(0, u)
 
