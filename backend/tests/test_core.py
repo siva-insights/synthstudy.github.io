@@ -198,6 +198,17 @@ class TestBuildPrompt:
         prompt = build_prompt("p", "Buy this widget. {Q1}", self._questions())
         assert "Buy this widget." in prompt
 
+    def test_unlabelled_scale_points_not_listed(self):
+        slider = _q(1, "continuous", ["0%"] + [""] * 99 + ["100%"], scale_start=0)
+        prompt = build_prompt("p", "Rate {Q1}", [slider])
+        assert "Allowed response range: 0 to 100" in prompt
+        assert "Response scale:\n0 = 0%\n100 = 100%\n[/Q1]" in prompt
+
+    def test_labelled_scale_points_keep_their_codes(self):
+        prompt = build_prompt("p", "Rate {Q1}", [_q(1, "discrete", ["Low", "", "High"])])
+        assert "Allowed response codes: 1 to 3" in prompt
+        assert "Response scale:\n1 = Low\n3 = High\n[/Q1]" in prompt
+
 
 # ── history and timing average ─────────────────────────────────────────────────
 

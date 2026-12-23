@@ -19,7 +19,16 @@ rm -f *.spec
 
 python write_build_info.py
 
+# MACOS_SIGN_IDENTITY (e.g. "Developer ID Application: Name (TEAMID)") signs the app and everything inside it for
+# notarization (notarize_mac.sh). Without it the app is unsigned, as before.
+SIGN_ARGS=()
+if [ -n "$MACOS_SIGN_IDENTITY" ]; then
+  SIGN_ARGS=(--codesign-identity "$MACOS_SIGN_IDENTITY" --osx-entitlements-file entitlements.plist
+             --osx-bundle-identifier io.github.siva-insights.olsedg-helper)
+fi
+
 pyinstaller \
+  "${SIGN_ARGS[@]}" \
   --windowed \
   --name "OLSEDG Helper" \
   --hidden-import=tkinter \

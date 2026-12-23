@@ -147,6 +147,20 @@ uvicorn app:app
 xattr -dr com.apple.quarantine "OLSEDG Helper.app"
 ```
 
+### Signing the Mac app (maintainers)
+
+The build signs the Mac app and has Apple notarize it, so it opens with a normal double-click, once these repository secrets exist (**Settings > Secrets and variables > Actions**). Without them it builds the unsigned app.
+
+| Secret | Value |
+| --- | --- |
+| `MACOS_CERT_P12` | A **Developer ID Application** certificate with its private key, exported from Keychain Access as a `.p12` file, in base64 (`base64 -i cert.p12`) |
+| `MACOS_CERT_PASSWORD` | The password chosen when exporting the `.p12` file |
+| `APPLE_ID` | The Apple Account email of a member of the developer team |
+| `APPLE_APP_PASSWORD` | An app-specific password for that account, from [account.apple.com](https://account.apple.com/) |
+| `APPLE_TEAM_ID` | The 10-character Team ID of the Apple Developer membership |
+
+This needs an [Apple Developer Program](https://developer.apple.com/programs/) membership. After adding the secrets, run **Actions > Build OLSEDG Helper > Run workflow** on `main`. If Apple rejects the app, the build stops and the current download stays as it is.
+
 ## More documentation
 
 This page describes the current version. The two Word files below are from July 2026, so some details in them are older:

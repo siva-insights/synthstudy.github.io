@@ -6,10 +6,14 @@ on:
     paths:
       - backend/app.py
       - backend/requirements.txt
+  workflow_dispatch:   # "Run workflow" button, e.g. after adding the Apple signing secrets
 
 jobs:
   build-mac:
     runs-on: macos-latest
+    env:
+      # Signing is on once these repository secrets exist (README: "Signing the Mac app"); without them the app is unsigned
+      SIGN_MAC: ${{ secrets.MACOS_CERT_P12 != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -17,11 +21,43 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Load the signing certificate
+        if: env.SIGN_MAC == 'true'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          printf '%s' "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::MACOS_CERT_P12 has no valid 'Developer ID Application' certificate with its private key."
+            exit 1
+          fi
+          echo "MACOS_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
       - name: Build Mac app
         run: bash backend/build_mac.sh
 
+      - name: Notarize Mac app
+        if: env.SIGN_MAC == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash backend/notarize_mac.sh
+
+      # ditto keeps the links inside the app; "zip -r" replaced them with copies, which breaks a signature
       - name: Zip Mac app
-        run: cd backend/dist && zip -r "OLSEDG-Helper-mac.zip" "OLSEDG Helper.app"
+        run: cd backend/dist && ditto -c -k --keepParent "OLSEDG Helper.app" "OLSEDG-Helper-mac.zip"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -100,6 +136,7 @@ jobs:
 
   release:
     needs: [build-mac, build-windows]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
