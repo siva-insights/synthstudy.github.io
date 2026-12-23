@@ -2516,7 +2516,9 @@ Important rules:
       select.value = models.length === 1 ? models[0].id : _serverModels[previous] ? previous : "";
       updateInputEstimate(); updateModelCapabilityDisplay("modelChoice"); toggleOtherModelInput("modelChoice"); scheduleLocalThinkingCheck(0);
       note.innerHTML = (!result.success ? `⚠ ${escapeHTML(result.message)}`
-        : !models.length ? `${escapeHTML(server.name)} is running but lists no model. Load one there.`
+        : !models.length ? (server.name === "Atomic Chat"   // its sidebar can name a model that is not loaded
+            ? "⚠ Atomic Chat's server is on, but no model is loaded, even if its sidebar names one. In Atomic Chat, click Stop, then Start, and wait until the model has loaded."
+            : `⚠ ${escapeHTML(server.name)} is running but lists no model. Load one there.`)
         : `${models.length} model${models.length === 1 ? "" : "s"} found in ${escapeHTML(server.name)}.`) + refresh;
     }
 
